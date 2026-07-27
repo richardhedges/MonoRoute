@@ -33,10 +33,22 @@ starts writing Core Audio object properties.
 ## Requirements
 
 - macOS 15 or later
-- Intel or Apple Silicon Mac
 - Administrator authorization once to install the virtual microphone
 - Microphone permission for virtual-mic capture
 - Screen & System Audio Recording permission when using per-app routing
+
+## Install the beta
+
+1. Download `MonoRoute-v0.1.0-beta.1-macOS-universal.zip` from the latest
+   GitHub pre-release.
+2. Extract it and move `MonoRoute.app` to `/Applications`.
+3. Open MonoRoute and choose **Install or repair virtual mic…** from its
+   menu-bar icon.
+4. Select the source microphone and choose `MonoRoute Mic` in the voice app.
+
+This beta is ad-hoc signed but not Apple-notarized. On first launch, macOS may
+require you to control-click the app and choose **Open**, or approve it under
+**System Settings → Privacy & Security**.
 
 ## Build
 
@@ -44,7 +56,7 @@ The current command-line build requires Apple's command-line developer tools
 and the pinned BlackHole source submodule:
 
 ```sh
-git clone --recurse-submodules https://github.com/YOUR-ACCOUNT/MonoRoute.git
+git clone --recurse-submodules https://github.com/richardhedges/MonoRoute.git
 cd MonoRoute
 Scripts/build.sh
 ```
