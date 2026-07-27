@@ -91,6 +91,9 @@ source changes, and application routes do not restart Core Audio.
 - Multichannel inputs use the device's preferred stereo pair when advertised.
 - Devices without a preferred pair fall back to channels 1/2.
 - Input and virtual-output clocks are bridged with an adaptive ring buffer.
+- Per-application routes disable the wrapped output device's hardware input
+  streams, preventing duplex interfaces from activating a microphone-monitor
+  path.
 
 ## License
 
