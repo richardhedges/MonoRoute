@@ -9,9 +9,9 @@ separate jobs:
    the macOS default input or output device.
 
 The virtual microphone is intended for voice applications that behave poorly
-with multichannel audio interfaces. MonoRoute reads the selected interface,
-uses its preferred stereo pair when available, downmixes to mono, and feeds a
-one-channel virtual input.
+with multichannel audio interfaces - looking at you Discord! MonoRoute reads
+the selected interface, uses its preferred stereo pair when available,
+downmixes to mono, and feeds a one-channel virtual input.
 
 Per-application output routing uses the public Core Audio process-tap APIs
 available on macOS 15. An explicit route mutes only the tapped application's
