@@ -80,7 +80,7 @@ final class MonoRoutePopoverController: NSViewController {
         }
 
         addFullWidth(makeHeader())
-        addFullWidth(makeMicrophoneCard())
+        addFullWidth(makeMicrophoneSection())
         if let installError = installErrorProvider() {
             let warning = makeLabel(
                 installError,
@@ -104,10 +104,10 @@ final class MonoRoutePopoverController: NSViewController {
         }
 
         let appRows = max(1, routeManager.activeApps.count)
-        let listHeight = min(286, max(78, CGFloat(appRows * 58)))
+        let listHeight = min(286, max(58, CGFloat(appRows * 58)))
         preferredContentSize = NSSize(
             width: 470,
-            height: min(620, 264 + listHeight))
+            height: min(580, 220 + listHeight))
     }
 
     private func makeHeader() -> NSView {
@@ -164,32 +164,11 @@ final class MonoRoutePopoverController: NSViewController {
         return row
     }
 
-    private func makeMicrophoneCard() -> NSView {
-        let box = NSBox()
-        box.boxType = .custom
-        box.borderWidth = 1
-        box.borderColor = NSColor.separatorColor.withAlphaComponent(0.7)
-        box.cornerRadius = 10
-        box.fillColor = NSColor.controlBackgroundColor.withAlphaComponent(0.72)
-
-        let card = NSStackView()
-        card.orientation = .vertical
-        card.alignment = .leading
-        card.spacing = 9
-        card.translatesAutoresizingMaskIntoConstraints = false
-        box.contentView?.addSubview(card)
-
-        guard let contentView = box.contentView else { return box }
-        NSLayoutConstraint.activate([
-            card.leadingAnchor.constraint(
-                equalTo: contentView.leadingAnchor, constant: 12),
-            card.trailingAnchor.constraint(
-                equalTo: contentView.trailingAnchor, constant: -12),
-            card.topAnchor.constraint(
-                equalTo: contentView.topAnchor, constant: 10),
-            card.bottomAnchor.constraint(
-                equalTo: contentView.bottomAnchor, constant: -10)
-        ])
+    private func makeMicrophoneSection() -> NSView {
+        let section = NSStackView()
+        section.orientation = .vertical
+        section.alignment = .leading
+        section.spacing = 9
 
         let header = NSStackView()
         header.orientation = .horizontal
@@ -199,8 +178,8 @@ final class MonoRoutePopoverController: NSViewController {
         header.addArrangedSubview(heading)
         header.addArrangedSubview(makeFlexibleSpacer())
         header.addArrangedSubview(makeStatusPill())
-        card.addArrangedSubview(header)
-        header.widthAnchor.constraint(equalTo: card.widthAnchor).isActive = true
+        section.addArrangedSubview(header)
+        header.widthAnchor.constraint(equalTo: section.widthAnchor).isActive = true
 
         let sourceIcon = NSImageView(
             image: symbol("mic.fill", description: "Microphone source"))
@@ -240,18 +219,22 @@ final class MonoRoutePopoverController: NSViewController {
         sourceRow.spacing = 9
         sourcePopup.setContentCompressionResistancePriority(
             .defaultLow, for: .horizontal)
-        card.addArrangedSubview(sourceRow)
-        sourceRow.widthAnchor.constraint(equalTo: card.widthAnchor).isActive = true
+        sourceRow.edgeInsets = NSEdgeInsets(
+            top: 1, left: 4, bottom: 0, right: 4)
+        section.addArrangedSubview(sourceRow)
+        sourceRow.widthAnchor.constraint(
+            equalTo: section.widthAnchor).isActive = true
 
         let detail = makeLabel(
             microphoneDetail,
             font: .systemFont(ofSize: 11),
             color: virtualMicDetailColor)
         detail.maximumNumberOfLines = 2
-        card.addArrangedSubview(detail)
-        detail.widthAnchor.constraint(equalTo: card.widthAnchor).isActive = true
+        section.addArrangedSubview(detail)
+        detail.widthAnchor.constraint(
+            equalTo: section.widthAnchor, constant: -4).isActive = true
 
-        return box
+        return section
     }
 
     private func makeAppsHeader() -> NSView {
