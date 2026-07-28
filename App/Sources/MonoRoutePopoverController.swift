@@ -6,6 +6,7 @@ private final class FlippedDocumentView: NSView {
 
 private final class OutputPickerButton: NSButton {
     var appIdentifier = ""
+    var deviceUID: String?
 }
 
 private final class InputDeviceButton: NSButton {
@@ -76,6 +77,7 @@ final class MonoRoutePopoverController: NSViewController, NSPopoverDelegate {
     private var outputPickerAppIdentifier: String?
     private var pickerClosuresKeepingParentOpen: Set<ObjectIdentifier> = []
     private var externalClickMonitor: Any?
+    private var appOutputButtons: [OutputPickerButton] = []
 
     init(
         virtualMic: VirtualMicController,
@@ -129,6 +131,7 @@ final class MonoRoutePopoverController: NSViewController, NSPopoverDelegate {
     }
 
     private func rebuild() {
+        appOutputButtons.removeAll()
         for arranged in contentStack.arrangedSubviews {
             contentStack.removeArrangedSubview(arranged)
             arranged.removeFromSuperview()
@@ -571,9 +574,10 @@ final class MonoRoutePopoverController: NSViewController, NSPopoverDelegate {
 
         let output = OutputPickerButton()
         output.appIdentifier = identifier
+        output.deviceUID = mappedUID
         output.title = ""
         output.image = symbol(
-            OutputDevicePickerController.symbolName(for: outputName),
+            routeManager.outputIconName(for: mappedUID),
             description: "Choose output device")
         output.imagePosition = .imageOnly
         output.isBordered = false
@@ -596,6 +600,7 @@ final class MonoRoutePopoverController: NSViewController, NSPopoverDelegate {
             output.widthAnchor.constraint(equalToConstant: 34),
             output.heightAnchor.constraint(equalToConstant: 30)
         ])
+        appOutputButtons.append(output)
 
         let stack = NSStackView(
             views: [iconView, labels, makeFlexibleSpacer(), output])
@@ -718,15 +723,29 @@ final class MonoRoutePopoverController: NSViewController, NSPopoverDelegate {
         let picker = OutputDevicePickerController(
             devices: routeManager.outputDevices,
             selectedDeviceUID: routeManager.selectedDeviceUID(
-                for: appIdentifier)
-        ) { [weak self] deviceUID in
-            guard let self else { return }
-            self.routeManager.setRoute(
-                appIdentifier: appIdentifier,
-                deviceUID: deviceUID)
-            self.closeOutputPicker(keepingParentOpen: true)
-            self.rebuild()
-        }
+                for: appIdentifier),
+            iconNameForDevice: { [weak self] device in
+                self?.routeManager.outputIconName(for: device) ??
+                    OutputDeviceIconCatalog.automaticSymbolName(
+                        for: device.name)
+            },
+            customIconNameForDevice: { [weak self] deviceUID in
+                self?.routeManager.customOutputIconName(for: deviceUID)
+            },
+            onIconSelection: { [weak self] deviceUID, symbolName in
+                guard let self else { return }
+                self.routeManager.setOutputIconName(
+                    symbolName, for: deviceUID)
+                self.updateAppOutputIcons(for: deviceUID)
+            },
+            onSelection: { [weak self] deviceUID in
+                guard let self else { return }
+                self.routeManager.setRoute(
+                    appIdentifier: appIdentifier,
+                    deviceUID: deviceUID)
+                self.closeOutputPicker(keepingParentOpen: true)
+                self.rebuild()
+            })
 
         let popover = NSPopover()
         popover.behavior = .semitransient
@@ -745,6 +764,15 @@ final class MonoRoutePopoverController: NSViewController, NSPopoverDelegate {
             preferredEdge: .maxX)
         popover.contentViewController?.view.window?.makeKey()
         startExternalClickMonitor()
+    }
+
+    private func updateAppOutputIcons(for deviceUID: String) {
+        let iconName = routeManager.outputIconName(for: deviceUID)
+        for button in appOutputButtons where button.deviceUID == deviceUID {
+            button.image = symbol(
+                iconName,
+                description: "Choose output device")
+        }
     }
 
     private func closeOutputPicker(keepingParentOpen: Bool) {

@@ -9,17 +9,59 @@ final class RouteManager {
 
     private let defaults = UserDefaults.standard
     private let mappingsKey = "applicationOutputMappings"
+    private let outputDeviceIconsKey = "outputDeviceIcons"
     private var routes: [String: ProcessRoute] = [:]
     private var startingRoutes: [String: ProcessRoute] = [:]
     private var mappings: [String: String]
+    private var outputDeviceIcons: [String: String]
 
     init() {
         mappings = defaults.dictionary(
             forKey: mappingsKey) as? [String: String] ?? [:]
+        outputDeviceIcons = defaults.dictionary(
+            forKey: outputDeviceIconsKey) as? [String: String] ?? [:]
     }
 
     func selectedDeviceUID(for appIdentifier: String) -> String? {
         mappings[appIdentifier]
+    }
+
+    func outputIconName(for device: AudioDeviceInfo) -> String {
+        outputDeviceIcons[device.uid] ??
+            OutputDeviceIconCatalog.automaticSymbolName(for: device.name)
+    }
+
+    func outputIconName(for deviceUID: String?) -> String {
+        guard let deviceUID else {
+            return OutputDeviceIconCatalog.systemDefaultSymbolName
+        }
+        if let icon = outputDeviceIcons[deviceUID] {
+            return icon
+        }
+        guard let device = outputDevices.first(
+            where: { $0.uid == deviceUID })
+        else {
+            return "speaker.wave.2.fill"
+        }
+        return OutputDeviceIconCatalog.automaticSymbolName(for: device.name)
+    }
+
+    func customOutputIconName(for deviceUID: String) -> String? {
+        outputDeviceIcons[deviceUID]
+    }
+
+    func setOutputIconName(_ symbolName: String?, for deviceUID: String) {
+        if let symbolName,
+           OutputDeviceIconCatalog.presetSymbolNames.contains(symbolName) {
+            outputDeviceIcons[deviceUID] = symbolName
+        } else {
+            outputDeviceIcons.removeValue(forKey: deviceUID)
+        }
+        if outputDeviceIcons.isEmpty {
+            defaults.removeObject(forKey: outputDeviceIconsKey)
+        } else {
+            defaults.set(outputDeviceIcons, forKey: outputDeviceIconsKey)
+        }
     }
 
     func setRoute(appIdentifier: String, deviceUID: String?) {

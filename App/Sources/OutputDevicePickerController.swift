@@ -55,17 +55,70 @@ final class OutputDevicePickerController: NSViewController {
         }
     }
 
+    private final class DeviceIconButton: NSButton {
+        var deviceUID = ""
+        var deviceName = ""
+
+        private var isHovering = false
+        private var hoverTrackingArea: NSTrackingArea?
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            if let hoverTrackingArea {
+                removeTrackingArea(hoverTrackingArea)
+            }
+            let trackingArea = NSTrackingArea(
+                rect: .zero,
+                options: [
+                    .mouseEnteredAndExited,
+                    .activeAlways,
+                    .inVisibleRect
+                ],
+                owner: self)
+            addTrackingArea(trackingArea)
+            hoverTrackingArea = trackingArea
+        }
+
+        override func mouseEntered(with event: NSEvent) {
+            isHovering = true
+            updateAppearance()
+        }
+
+        override func mouseExited(with event: NSEvent) {
+            isHovering = false
+            updateAppearance()
+        }
+
+        private func updateAppearance() {
+            layer?.backgroundColor = isHovering
+                ? NSColor.controlAccentColor.withAlphaComponent(0.14).cgColor
+                : NSColor.clear.cgColor
+        }
+    }
+
     private let devices: [AudioDeviceInfo]
     private let selectedDeviceUID: String?
+    private let iconNameForDevice: (AudioDeviceInfo) -> String
+    private let customIconNameForDevice: (String) -> String?
+    private let onIconSelection: (String, String?) -> Void
     private let onSelection: (String?) -> Void
+    private var iconButtons: [String: DeviceIconButton] = [:]
+    private var iconPickerPopover: NSPopover?
+    private var iconPickerDeviceUID: String?
 
     init(
         devices: [AudioDeviceInfo],
         selectedDeviceUID: String?,
+        iconNameForDevice: @escaping (AudioDeviceInfo) -> String,
+        customIconNameForDevice: @escaping (String) -> String?,
+        onIconSelection: @escaping (String, String?) -> Void,
         onSelection: @escaping (String?) -> Void
     ) {
         self.devices = devices
         self.selectedDeviceUID = selectedDeviceUID
+        self.iconNameForDevice = iconNameForDevice
+        self.customIconNameForDevice = customIconNameForDevice
+        self.onIconSelection = onIconSelection
         self.onSelection = onSelection
         super.init(nibName: nil, bundle: nil)
     }
@@ -101,7 +154,8 @@ final class OutputDevicePickerController: NSViewController {
             name: "System Default",
             detail: "Follow the macOS default output",
             uid: nil,
-            symbolName: "macbook.and.iphone")
+            symbolName: OutputDeviceIconCatalog.systemDefaultSymbolName,
+            configurable: false)
         rows.addArrangedSubview(defaultRow)
         defaultRow.widthAnchor.constraint(
             equalTo: rows.widthAnchor).isActive = true
@@ -112,7 +166,8 @@ final class OutputDevicePickerController: NSViewController {
                 detail: "\(device.outputChannels) ch · " +
                     "\(Int(device.sampleRate)) Hz",
                 uid: device.uid,
-                symbolName: Self.symbolName(for: device.name))
+                symbolName: iconNameForDevice(device),
+                configurable: true)
             rows.addArrangedSubview(deviceRow)
             deviceRow.widthAnchor.constraint(
                 equalTo: rows.widthAnchor).isActive = true
@@ -176,10 +231,13 @@ final class OutputDevicePickerController: NSViewController {
         name: String,
         detail: String,
         uid: String?,
-        symbolName: String
-    ) -> NSButton {
+        symbolName: String,
+        configurable: Bool
+    ) -> NSView {
         let selected = uid == selectedDeviceUID
+        let container = NSView()
         let button = DeviceButton()
+        button.translatesAutoresizingMaskIntoConstraints = false
         button.deviceUID = uid
         button.title = ""
         button.isBordered = false
@@ -198,11 +256,7 @@ final class OutputDevicePickerController: NSViewController {
             ? .controlAccentColor
             : .tertiaryLabelColor
 
-        let deviceImage = NSImageView(image: symbol(
-            symbolName, description: name))
-        deviceImage.contentTintColor = selected
-            ? .controlAccentColor
-            : .secondaryLabelColor
+        let devicePlaceholder = NSView()
 
         let title = NSTextField(labelWithString: name)
         title.font = .systemFont(ofSize: 12, weight: .medium)
@@ -222,53 +276,138 @@ final class OutputDevicePickerController: NSViewController {
             .defaultLow, for: .horizontal)
 
         let row = NSStackView(
-            views: [stateImage, deviceImage, labels])
+            views: [stateImage, devicePlaceholder, labels])
         row.orientation = .horizontal
         row.alignment = .centerY
         row.spacing = 8
         row.translatesAutoresizingMaskIntoConstraints = false
         button.addSubview(row)
+        container.addSubview(button)
 
         NSLayoutConstraint.activate([
-            button.heightAnchor.constraint(equalToConstant: 46),
+            container.heightAnchor.constraint(equalToConstant: 46),
+            button.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            button.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            button.topAnchor.constraint(equalTo: container.topAnchor),
+            button.bottomAnchor.constraint(equalTo: container.bottomAnchor),
             stateImage.widthAnchor.constraint(equalToConstant: 15),
             stateImage.heightAnchor.constraint(equalToConstant: 15),
-            deviceImage.widthAnchor.constraint(equalToConstant: 21),
-            deviceImage.heightAnchor.constraint(equalToConstant: 21),
+            devicePlaceholder.widthAnchor.constraint(equalToConstant: 21),
+            devicePlaceholder.heightAnchor.constraint(equalToConstant: 21),
             row.leadingAnchor.constraint(
                 equalTo: button.leadingAnchor, constant: 9),
             row.trailingAnchor.constraint(
                 lessThanOrEqualTo: button.trailingAnchor, constant: -9),
             row.centerYAnchor.constraint(equalTo: button.centerYAnchor)
         ])
-        return button
+
+        if configurable, let uid {
+            let iconButton = DeviceIconButton()
+            iconButton.deviceUID = uid
+            iconButton.deviceName = name
+            iconButton.title = ""
+            iconButton.image = symbol(symbolName, description: name)
+            iconButton.imagePosition = .imageOnly
+            iconButton.isBordered = false
+            iconButton.target = self
+            iconButton.action = #selector(showIconPicker(_:))
+            iconButton.contentTintColor = selected
+                ? .controlAccentColor
+                : .secondaryLabelColor
+            iconButton.wantsLayer = true
+            iconButton.layer?.cornerRadius = 6
+            iconButton.layer?.masksToBounds = true
+            iconButton.toolTip = "Change icon for \(name)"
+            iconButton.setAccessibilityLabel("Change icon for \(name)")
+            iconButton.translatesAutoresizingMaskIntoConstraints = false
+            container.addSubview(iconButton)
+            NSLayoutConstraint.activate([
+                iconButton.leadingAnchor.constraint(
+                    equalTo: container.leadingAnchor, constant: 31),
+                iconButton.centerYAnchor.constraint(
+                    equalTo: container.centerYAnchor),
+                iconButton.widthAnchor.constraint(equalToConstant: 27),
+                iconButton.heightAnchor.constraint(equalToConstant: 29)
+            ])
+            iconButtons[uid] = iconButton
+        } else {
+            let deviceImage = NSImageView(image: symbol(
+                symbolName, description: name))
+            deviceImage.contentTintColor = selected
+                ? .controlAccentColor
+                : .secondaryLabelColor
+            deviceImage.translatesAutoresizingMaskIntoConstraints = false
+            container.addSubview(deviceImage)
+            NSLayoutConstraint.activate([
+                deviceImage.leadingAnchor.constraint(
+                    equalTo: container.leadingAnchor, constant: 34),
+                deviceImage.centerYAnchor.constraint(
+                    equalTo: container.centerYAnchor),
+                deviceImage.widthAnchor.constraint(equalToConstant: 21),
+                deviceImage.heightAnchor.constraint(equalToConstant: 21)
+            ])
+        }
+        return container
     }
 
     @objc private func selectDevice(_ sender: DeviceButton) {
         onSelection(sender.deviceUID)
     }
 
-    static func symbolName(for deviceName: String) -> String {
-        let name = deviceName.lowercased()
-        if name.contains("airpod") || name.contains("headphone") ||
-            name.contains("headset") || name.contains("wh-") {
-            return "headphones"
+    @objc private func showIconPicker(_ sender: DeviceIconButton) {
+        if let current = iconPickerPopover, current.isShown {
+            let shouldToggleClosed =
+                iconPickerDeviceUID == sender.deviceUID
+            current.performClose(nil)
+            iconPickerPopover = nil
+            iconPickerDeviceUID = nil
+            if shouldToggleClosed {
+                return
+            }
         }
-        if name.contains("display") || name.contains("monitor") ||
-            name.contains("hdmi") || name.contains("tv") {
-            return "display"
+
+        let deviceUID = sender.deviceUID
+        let automaticSymbolName =
+            OutputDeviceIconCatalog.automaticSymbolName(
+                for: sender.deviceName)
+        let palette = OutputDeviceIconPaletteController(
+            deviceName: sender.deviceName,
+            automaticSymbolName: automaticSymbolName,
+            selectedSymbolName: customIconNameForDevice(deviceUID)
+        ) { [weak self] symbolName in
+            guard let self else { return }
+            self.onIconSelection(deviceUID, symbolName)
+            let resolvedName = symbolName ?? automaticSymbolName
+            self.iconButtons[deviceUID]?.image = self.symbol(
+                resolvedName,
+                description: sender.deviceName)
+            self.iconPickerPopover?.performClose(nil)
+            self.iconPickerPopover = nil
+            self.iconPickerDeviceUID = nil
         }
-        if name.contains("blackhole") || name.contains("virtual") ||
-            name.contains("sink") {
-            return "waveform.circle"
-        }
-        if name.contains("macbook") || name.contains("built-in") {
-            return "laptopcomputer"
-        }
-        if name.contains("goxlr") || name.contains("mixer") {
-            return "slider.horizontal.3"
-        }
-        return "speaker.wave.2.fill"
+
+        let popover = NSPopover()
+        popover.behavior = .semitransient
+        popover.animates = true
+        popover.contentViewController = palette
+        _ = palette.view
+        let paletteSize = palette.preferredContentSize
+        palette.view.setFrameSize(paletteSize)
+        popover.contentSize = paletteSize
+        iconPickerPopover = popover
+        iconPickerDeviceUID = deviceUID
+        popover.show(
+            relativeTo: sender.bounds,
+            of: sender,
+            preferredEdge: .maxX)
+        popover.contentViewController?.view.window?.makeKey()
+    }
+
+    override func viewWillDisappear() {
+        iconPickerPopover?.performClose(nil)
+        iconPickerPopover = nil
+        iconPickerDeviceUID = nil
+        super.viewWillDisappear()
     }
 
     private func symbol(_ name: String, description: String) -> NSImage {

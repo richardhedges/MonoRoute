@@ -90,6 +90,7 @@ Use the menu-bar icon to:
 - Install or repair `MonoRoute Mic`.
 - Select any available input device.
 - Route an actively playing application to an output device.
+- Assign recognizable icons to output devices and their routed applications.
 - Return an application to `System Default (Unmanaged)`.
 - Configure MonoRoute to launch automatically when you log in.
 
