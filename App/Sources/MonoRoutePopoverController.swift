@@ -8,6 +8,54 @@ private final class OutputPickerButton: NSButton {
     var appIdentifier = ""
 }
 
+private final class InputDeviceButton: NSButton {
+    var deviceUID = ""
+    var isSelectedDevice = false {
+        didSet { updateAppearance() }
+    }
+
+    private var isHovering = false
+    private var hoverTrackingArea: NSTrackingArea?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverTrackingArea {
+            removeTrackingArea(hoverTrackingArea)
+        }
+        let trackingArea = NSTrackingArea(
+            rect: .zero,
+            options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+            owner: self)
+        addTrackingArea(trackingArea)
+        hoverTrackingArea = trackingArea
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        isHovering = true
+        updateAppearance()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovering = false
+        updateAppearance()
+    }
+
+    private func updateAppearance() {
+        let fill: NSColor
+        if isSelectedDevice {
+            fill = .controlAccentColor.withAlphaComponent(0.16)
+        } else if isHovering {
+            fill = .quaternaryLabelColor.withAlphaComponent(0.12)
+        } else {
+            fill = .clear
+        }
+        layer?.backgroundColor = fill.cgColor
+        layer?.borderWidth = isSelectedDevice ? 1 : 0
+        layer?.borderColor = NSColor.controlAccentColor
+            .withAlphaComponent(0.34).cgColor
+    }
+}
+
 @MainActor
 final class MonoRoutePopoverController: NSViewController {
     private let virtualMic: VirtualMicController
@@ -103,11 +151,16 @@ final class MonoRoutePopoverController: NSViewController {
             addFullWidth(warning)
         }
 
+        let inputRows = max(
+            1,
+            min(4, CoreAudioService.inputDevices().count))
+        let inputListHeight =
+            CGFloat(inputRows * 48 + max(0, inputRows - 1) * 3)
         let appRows = max(1, routeManager.activeApps.count)
         let listHeight = min(286, max(58, CGFloat(appRows * 58)))
         preferredContentSize = NSSize(
             width: 470,
-            height: min(580, 220 + listHeight))
+            height: min(680, 205 + inputListHeight + listHeight))
     }
 
     private func makeHeader() -> NSView {
@@ -181,48 +234,10 @@ final class MonoRoutePopoverController: NSViewController {
         section.addArrangedSubview(header)
         header.widthAnchor.constraint(equalTo: section.widthAnchor).isActive = true
 
-        let sourceIcon = NSImageView(
-            image: symbol("mic.fill", description: "Microphone source"))
-        sourceIcon.contentTintColor = .secondaryLabelColor
-        NSLayoutConstraint.activate([
-            sourceIcon.widthAnchor.constraint(equalToConstant: 22),
-            sourceIcon.heightAnchor.constraint(equalToConstant: 22)
-        ])
-
-        let sourcePopup = NSPopUpButton()
-        sourcePopup.controlSize = .regular
-        sourcePopup.font = .systemFont(ofSize: 13)
-        sourcePopup.target = self
-        sourcePopup.action = #selector(selectInput(_:))
         let inputs = CoreAudioService.inputDevices()
-        for input in inputs {
-            sourcePopup.addItem(withTitle: input.name)
-            sourcePopup.lastItem?.representedObject = input.uid
-            sourcePopup.lastItem?.toolTip =
-                "\(input.inputChannels) channels · " +
-                "\(Int(input.sampleRate)) Hz · preferred pair " +
-                "\(input.preferredInputChannels.left)/" +
-                "\(input.preferredInputChannels.right)"
-        }
-        if inputs.isEmpty {
-            sourcePopup.addItem(withTitle: "No input devices available")
-            sourcePopup.lastItem?.isEnabled = false
-        } else if let selected = virtualMic.selectedInputUID,
-                  let selectedItem = sourcePopup.itemArray.first(
-                    where: { ($0.representedObject as? String) == selected }) {
-            sourcePopup.select(selectedItem)
-        }
-
-        let sourceRow = NSStackView(views: [sourceIcon, sourcePopup])
-        sourceRow.orientation = .horizontal
-        sourceRow.alignment = .centerY
-        sourceRow.spacing = 9
-        sourcePopup.setContentCompressionResistancePriority(
-            .defaultLow, for: .horizontal)
-        sourceRow.edgeInsets = NSEdgeInsets(
-            top: 1, left: 4, bottom: 0, right: 4)
-        section.addArrangedSubview(sourceRow)
-        sourceRow.widthAnchor.constraint(
+        let inputList = makeInputDeviceList(inputs)
+        section.addArrangedSubview(inputList)
+        inputList.widthAnchor.constraint(
             equalTo: section.widthAnchor).isActive = true
 
         let detail = makeLabel(
@@ -235,6 +250,213 @@ final class MonoRoutePopoverController: NSViewController {
             equalTo: section.widthAnchor, constant: -4).isActive = true
 
         return section
+    }
+
+    private func makeInputDeviceList(
+        _ inputs: [AudioDeviceInfo]
+    ) -> NSView {
+        let rows = NSStackView()
+        rows.orientation = .vertical
+        rows.alignment = .leading
+        rows.distribution = .fill
+        rows.spacing = 3
+
+        if inputs.isEmpty {
+            let empty = makeEmptyInputDeviceRow()
+            rows.addArrangedSubview(empty)
+            empty.widthAnchor.constraint(equalTo: rows.widthAnchor).isActive = true
+        } else {
+            for input in inputs {
+                let row = makeInputDeviceRow(input)
+                rows.addArrangedSubview(row)
+                row.widthAnchor.constraint(equalTo: rows.widthAnchor).isActive = true
+            }
+        }
+
+        guard inputs.count > 4 else {
+            return rows
+        }
+
+        let scroll = NSScrollView()
+        scroll.drawsBackground = false
+        scroll.borderType = .noBorder
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+
+        let document = FlippedDocumentView()
+        let rowCount = inputs.count
+        let documentHeight =
+            CGFloat(rowCount * 48 + max(0, rowCount - 1) * 3)
+        document.frame = NSRect(
+            x: 0,
+            y: 0,
+            width: 438,
+            height: documentHeight)
+        document.autoresizingMask = [.width]
+        rows.translatesAutoresizingMaskIntoConstraints = false
+        document.addSubview(rows)
+        scroll.documentView = document
+        NSLayoutConstraint.activate([
+            rows.leadingAnchor.constraint(equalTo: document.leadingAnchor),
+            rows.trailingAnchor.constraint(equalTo: document.trailingAnchor),
+            rows.topAnchor.constraint(equalTo: document.topAnchor),
+            rows.bottomAnchor.constraint(equalTo: document.bottomAnchor),
+            scroll.heightAnchor.constraint(equalToConstant: 201)
+        ])
+        DispatchQueue.main.async {
+            scroll.contentView.scroll(to: .zero)
+            scroll.reflectScrolledClipView(scroll.contentView)
+        }
+        return scroll
+    }
+
+    private func makeInputDeviceRow(_ input: AudioDeviceInfo) -> NSButton {
+        let selected = input.uid == virtualMic.selectedInputUID
+        let button = InputDeviceButton()
+        button.deviceUID = input.uid
+        button.title = ""
+        button.isBordered = false
+        button.target = self
+        button.action = #selector(selectInput(_:))
+        button.wantsLayer = true
+        button.layer?.cornerRadius = 9
+        button.isSelectedDevice = selected
+        button.toolTip = selected
+            ? "\(input.name) is the virtual microphone source"
+            : "Use \(input.name) as the virtual microphone source"
+        button.setAccessibilityLabel("Virtual microphone source: \(input.name)")
+        button.setAccessibilityValue(selected ? "Selected" : "Not selected")
+
+        let iconBackground = NSView()
+        iconBackground.wantsLayer = true
+        iconBackground.layer?.cornerRadius = 15
+        iconBackground.layer?.backgroundColor = selected
+            ? NSColor.controlAccentColor.cgColor
+            : NSColor.quaternaryLabelColor.withAlphaComponent(0.14).cgColor
+        NSLayoutConstraint.activate([
+            iconBackground.widthAnchor.constraint(equalToConstant: 30),
+            iconBackground.heightAnchor.constraint(equalToConstant: 30)
+        ])
+
+        let deviceIcon = NSImageView(image: symbol(
+            inputDeviceSymbolName(for: input.name),
+            description: input.name))
+        deviceIcon.contentTintColor = selected
+            ? .white
+            : .secondaryLabelColor
+        deviceIcon.translatesAutoresizingMaskIntoConstraints = false
+        iconBackground.addSubview(deviceIcon)
+        NSLayoutConstraint.activate([
+            deviceIcon.widthAnchor.constraint(equalToConstant: 17),
+            deviceIcon.heightAnchor.constraint(equalToConstant: 17),
+            deviceIcon.centerXAnchor.constraint(equalTo: iconBackground.centerXAnchor),
+            deviceIcon.centerYAnchor.constraint(equalTo: iconBackground.centerYAnchor)
+        ])
+
+        let title = makeLabel(
+            input.name,
+            font: .systemFont(ofSize: 13, weight: .medium))
+        title.lineBreakMode = .byTruncatingTail
+        title.maximumNumberOfLines = 1
+
+        let subtitle = makeLabel(
+            inputDeviceDetail(input),
+            font: .systemFont(ofSize: 10),
+            color: .tertiaryLabelColor)
+        subtitle.lineBreakMode = .byTruncatingTail
+
+        let labels = NSStackView(views: [title, subtitle])
+        labels.orientation = .vertical
+        labels.alignment = .leading
+        labels.spacing = 1
+        labels.setContentCompressionResistancePriority(
+            .defaultLow, for: .horizontal)
+
+        let stateIcon = NSImageView(image: symbol(
+            selected ? "checkmark.circle.fill" : "circle",
+            description: selected ? "Selected" : "Not selected"))
+        stateIcon.contentTintColor = selected
+            ? .controlAccentColor
+            : .tertiaryLabelColor
+        NSLayoutConstraint.activate([
+            stateIcon.widthAnchor.constraint(equalToConstant: 17),
+            stateIcon.heightAnchor.constraint(equalToConstant: 17)
+        ])
+
+        let row = NSStackView(views: [
+            iconBackground,
+            labels,
+            makeFlexibleSpacer(),
+            stateIcon
+        ])
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.spacing = 9
+        row.translatesAutoresizingMaskIntoConstraints = false
+        button.addSubview(row)
+
+        NSLayoutConstraint.activate([
+            button.heightAnchor.constraint(equalToConstant: 48),
+            row.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: 7),
+            row.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -9),
+            row.centerYAnchor.constraint(equalTo: button.centerYAnchor)
+        ])
+        return button
+    }
+
+    private func makeEmptyInputDeviceRow() -> NSView {
+        let icon = NSImageView(image: symbol(
+            "mic.slash.fill",
+            description: "No input devices"))
+        icon.contentTintColor = .tertiaryLabelColor
+        NSLayoutConstraint.activate([
+            icon.widthAnchor.constraint(equalToConstant: 22),
+            icon.heightAnchor.constraint(equalToConstant: 22)
+        ])
+        let label = makeLabel(
+            "No input devices available",
+            font: .systemFont(ofSize: 12, weight: .medium),
+            color: .secondaryLabelColor)
+        let row = NSStackView(views: [icon, label, makeFlexibleSpacer()])
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.spacing = 9
+        row.edgeInsets = NSEdgeInsets(top: 12, left: 8, bottom: 12, right: 8)
+        row.heightAnchor.constraint(equalToConstant: 48).isActive = true
+        return row
+    }
+
+    private func inputDeviceDetail(_ input: AudioDeviceInfo) -> String {
+        let rate = input.sampleRate / 1_000
+        let rateText = rate.rounded() == rate
+            ? "\(Int(rate))"
+            : String(format: "%.1f", rate)
+        var details = "\(input.inputChannels) ch · \(rateText) kHz"
+        if input.inputChannels > 1 {
+            details += " · pair \(input.preferredInputChannels.left)/" +
+                "\(input.preferredInputChannels.right)"
+        }
+        return details
+    }
+
+    private func inputDeviceSymbolName(for deviceName: String) -> String {
+        let name = deviceName.lowercased()
+        if name.contains("airpod") || name.contains("headphone") ||
+            name.contains("headset") || name.contains("wh-") {
+            return "headphones"
+        }
+        if name.contains("blackhole") || name.contains("virtual") ||
+            name.contains("loopback") {
+            return "waveform.circle"
+        }
+        if name.contains("goxlr") || name.contains("mixer") ||
+            name.contains("aggregate") {
+            return "slider.horizontal.3"
+        }
+        if name.contains("macbook") || name.contains("built-in") {
+            return "laptopcomputer"
+        }
+        return "mic.fill"
     }
 
     private func makeAppsHeader() -> NSView {
@@ -523,11 +745,8 @@ final class MonoRoutePopoverController: NSViewController {
         rebuild()
     }
 
-    @objc private func selectInput(_ sender: NSPopUpButton) {
-        guard let uid = sender.selectedItem?.representedObject as? String else {
-            return
-        }
-        virtualMic.selectInput(uid: uid)
+    @objc private func selectInput(_ sender: InputDeviceButton) {
+        virtualMic.selectInput(uid: sender.deviceUID)
         rebuild()
     }
 
