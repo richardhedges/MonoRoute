@@ -10,6 +10,9 @@ private final class OutputPickerButton: NSButton {
 
 private final class InputDeviceButton: NSButton {
     var deviceUID = ""
+    weak var highlightView: NSView? {
+        didSet { updateAppearance() }
+    }
     var isSelectedDevice = false {
         didSet { updateAppearance() }
     }
@@ -49,15 +52,15 @@ private final class InputDeviceButton: NSButton {
         } else {
             fill = .clear
         }
-        layer?.backgroundColor = fill.cgColor
-        layer?.borderWidth = isSelectedDevice ? 1 : 0
-        layer?.borderColor = NSColor.controlAccentColor
+        highlightView?.layer?.backgroundColor = fill.cgColor
+        highlightView?.layer?.borderWidth = isSelectedDevice ? 1 : 0
+        highlightView?.layer?.borderColor = NSColor.controlAccentColor
             .withAlphaComponent(0.34).cgColor
     }
 }
 
 @MainActor
-final class MonoRoutePopoverController: NSViewController {
+final class MonoRoutePopoverController: NSViewController, NSPopoverDelegate {
     private let virtualMic: VirtualMicController
     private let routeManager: RouteManager
     private let loginItem: LoginItemController
@@ -69,6 +72,7 @@ final class MonoRoutePopoverController: NSViewController {
 
     private var contentStack: NSStackView!
     private var outputPickerPopover: NSPopover?
+    private var outputPickerAppIdentifier: String?
 
     init(
         virtualMic: VirtualMicController,
@@ -139,8 +143,6 @@ final class MonoRoutePopoverController: NSViewController {
         }
         addFullWidth(makeAppsHeader())
         addFullWidth(makeAppsList())
-        addFullWidth(makeSeparator())
-        addFullWidth(makeFooter())
 
         if let message = loginItem.errorMessage ?? loginItem.statusMessage {
             let warning = makeLabel(
@@ -160,7 +162,7 @@ final class MonoRoutePopoverController: NSViewController {
         let listHeight = min(286, max(58, CGFloat(appRows * 58)))
         preferredContentSize = NSSize(
             width: 470,
-            height: min(680, 205 + inputListHeight + listHeight))
+            height: min(640, 165 + inputListHeight + listHeight))
     }
 
     private func makeHeader() -> NSView {
@@ -181,6 +183,7 @@ final class MonoRoutePopoverController: NSViewController {
             font: .systemFont(ofSize: 11),
             color: virtualMicStatusColor)
         status.lineBreakMode = .byTruncatingTail
+        status.toolTip = virtualMicStatus
 
         let labels = NSStackView(views: [title, status])
         labels.orientation = .vertical
@@ -223,16 +226,8 @@ final class MonoRoutePopoverController: NSViewController {
         section.alignment = .leading
         section.spacing = 9
 
-        let header = NSStackView()
-        header.orientation = .horizontal
-        header.alignment = .centerY
-        header.spacing = 8
         let heading = sectionLabel("VIRTUAL MICROPHONE")
-        header.addArrangedSubview(heading)
-        header.addArrangedSubview(makeFlexibleSpacer())
-        header.addArrangedSubview(makeStatusPill())
-        section.addArrangedSubview(header)
-        header.widthAnchor.constraint(equalTo: section.widthAnchor).isActive = true
+        section.addArrangedSubview(heading)
 
         let inputs = CoreAudioService.inputDevices()
         let inputList = makeInputDeviceList(inputs)
@@ -243,7 +238,7 @@ final class MonoRoutePopoverController: NSViewController {
         let detail = makeLabel(
             microphoneDetail,
             font: .systemFont(ofSize: 11),
-            color: virtualMicDetailColor)
+            color: .secondaryLabelColor)
         detail.maximumNumberOfLines = 2
         section.addArrangedSubview(detail)
         detail.widthAnchor.constraint(
@@ -282,6 +277,7 @@ final class MonoRoutePopoverController: NSViewController {
         scroll.borderType = .noBorder
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
+        scroll.scrollerStyle = .overlay
 
         let document = FlippedDocumentView()
         let rowCount = inputs.count
@@ -298,7 +294,7 @@ final class MonoRoutePopoverController: NSViewController {
         scroll.documentView = document
         NSLayoutConstraint.activate([
             rows.leadingAnchor.constraint(equalTo: document.leadingAnchor),
-            rows.trailingAnchor.constraint(equalTo: document.trailingAnchor),
+            rows.widthAnchor.constraint(equalToConstant: 438),
             rows.topAnchor.constraint(equalTo: document.topAnchor),
             rows.bottomAnchor.constraint(equalTo: document.bottomAnchor),
             scroll.heightAnchor.constraint(equalToConstant: 201)
@@ -319,13 +315,20 @@ final class MonoRoutePopoverController: NSViewController {
         button.target = self
         button.action = #selector(selectInput(_:))
         button.wantsLayer = true
-        button.layer?.cornerRadius = 9
-        button.isSelectedDevice = selected
         button.toolTip = selected
             ? "\(input.name) is the virtual microphone source"
             : "Use \(input.name) as the virtual microphone source"
         button.setAccessibilityLabel("Virtual microphone source: \(input.name)")
         button.setAccessibilityValue(selected ? "Selected" : "Not selected")
+
+        let highlight = NSView()
+        highlight.wantsLayer = true
+        highlight.layer?.cornerRadius = 9
+        highlight.layer?.masksToBounds = true
+        highlight.translatesAutoresizingMaskIntoConstraints = false
+        button.addSubview(highlight)
+        button.highlightView = highlight
+        button.isSelectedDevice = selected
 
         let iconBackground = NSView()
         iconBackground.wantsLayer = true
@@ -397,8 +400,16 @@ final class MonoRoutePopoverController: NSViewController {
 
         NSLayoutConstraint.activate([
             button.heightAnchor.constraint(equalToConstant: 48),
+            highlight.leadingAnchor.constraint(equalTo: button.leadingAnchor),
+            highlight.trailingAnchor.constraint(
+                equalTo: button.trailingAnchor,
+                constant: -8),
+            highlight.topAnchor.constraint(equalTo: button.topAnchor),
+            highlight.bottomAnchor.constraint(equalTo: button.bottomAnchor),
             row.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: 7),
-            row.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -9),
+            row.trailingAnchor.constraint(
+                equalTo: button.trailingAnchor,
+                constant: -9),
             row.centerYAnchor.constraint(equalTo: button.centerYAnchor)
         ])
         return button
@@ -633,55 +644,6 @@ final class MonoRoutePopoverController: NSViewController {
         return stack
     }
 
-    private func makeFooter() -> NSView {
-        let login = NSButton(
-            checkboxWithTitle: "Launch at Login",
-            target: self,
-            action: #selector(toggleLoginItem(_:)))
-        login.controlSize = .small
-        login.font = .systemFont(ofSize: 11)
-        login.state = loginItem.isEnabled ? .on : .off
-
-        let safetyIcon = NSImageView(
-            image: symbol("checkmark.shield.fill", description: "Safe routing"))
-        safetyIcon.contentTintColor = .systemGreen
-        NSLayoutConstraint.activate([
-            safetyIcon.widthAnchor.constraint(equalToConstant: 14),
-            safetyIcon.heightAnchor.constraint(equalToConstant: 14)
-        ])
-        let safety = makeLabel(
-            "System defaults untouched",
-            font: .systemFont(ofSize: 10),
-            color: .tertiaryLabelColor)
-
-        let row = NSStackView(
-            views: [login, makeFlexibleSpacer(), safetyIcon, safety])
-        row.orientation = .horizontal
-        row.alignment = .centerY
-        row.spacing = 5
-        return row
-    }
-
-    private func makeStatusPill() -> NSView {
-        let dot = NSView()
-        dot.wantsLayer = true
-        dot.layer?.backgroundColor = virtualMicStatusColor.cgColor
-        dot.layer?.cornerRadius = 3
-        NSLayoutConstraint.activate([
-            dot.widthAnchor.constraint(equalToConstant: 6),
-            dot.heightAnchor.constraint(equalToConstant: 6)
-        ])
-        let label = makeLabel(
-            virtualMic.isEnabled ? virtualMic.state.label.uppercased() : "OFF",
-            font: .systemFont(ofSize: 9, weight: .semibold),
-            color: .secondaryLabelColor)
-        let stack = NSStackView(views: [dot, label])
-        stack.orientation = .horizontal
-        stack.alignment = .centerY
-        stack.spacing = 5
-        return stack
-    }
-
     private var virtualMicStatus: String {
         if !virtualMic.isEnabled {
             return "Virtual mic is off"
@@ -693,8 +655,8 @@ final class MonoRoutePopoverController: NSViewController {
             return "Starting virtual mic…"
         case .stopped:
             return "Virtual mic stopped"
-        case .failed:
-            return "Virtual mic needs attention"
+        case let .failed(message):
+            return "Virtual mic error · \(message)"
         }
     }
 
@@ -713,9 +675,6 @@ final class MonoRoutePopoverController: NSViewController {
     }
 
     private var microphoneDetail: String {
-        if case let .failed(message) = virtualMic.state {
-            return message
-        }
         if !virtualMic.isEnabled {
             return "Choose a source now; it will be used when the virtual mic is enabled."
         }
@@ -733,13 +692,6 @@ final class MonoRoutePopoverController: NSViewController {
         return "\(pair) → mono · MonoRoute Mic · 48 kHz"
     }
 
-    private var virtualMicDetailColor: NSColor {
-        if case .failed = virtualMic.state {
-            return .systemRed
-        }
-        return .secondaryLabelColor
-    }
-
     @objc private func toggleVirtualMic(_ sender: NSSwitch) {
         virtualMic.setEnabled(sender.state == .on)
         rebuild()
@@ -751,7 +703,16 @@ final class MonoRoutePopoverController: NSViewController {
     }
 
     @objc private func showOutputPicker(_ sender: OutputPickerButton) {
-        outputPickerPopover?.performClose(nil)
+        if let current = outputPickerPopover, current.isShown {
+            let shouldToggleClosed =
+                outputPickerAppIdentifier == sender.appIdentifier
+            current.performClose(nil)
+            if shouldToggleClosed {
+                outputPickerPopover = nil
+                outputPickerAppIdentifier = nil
+                return
+            }
+        }
 
         let appIdentifier = sender.appIdentifier
         let picker = OutputDevicePickerController(
@@ -765,6 +726,7 @@ final class MonoRoutePopoverController: NSViewController {
                 deviceUID: deviceUID)
             self.outputPickerPopover?.performClose(nil)
             self.outputPickerPopover = nil
+            self.outputPickerAppIdentifier = nil
             self.rebuild()
         }
 
@@ -772,11 +734,13 @@ final class MonoRoutePopoverController: NSViewController {
         popover.behavior = .semitransient
         popover.animates = true
         popover.contentViewController = picker
+        popover.delegate = self
         _ = picker.view
         let pickerSize = picker.preferredContentSize
         picker.view.setFrameSize(pickerSize)
         popover.contentSize = pickerSize
         outputPickerPopover = popover
+        outputPickerAppIdentifier = appIdentifier
         popover.show(
             relativeTo: sender.bounds,
             of: sender,
@@ -784,16 +748,46 @@ final class MonoRoutePopoverController: NSViewController {
         popover.contentViewController?.view.window?.makeKey()
     }
 
-    @objc private func toggleLoginItem(_ sender: NSButton) {
-        loginItem.setEnabled(sender.state == .on)
+    func popoverDidClose(_ notification: Notification) {
+        guard
+            let closedPopover = notification.object as? NSPopover,
+            closedPopover === outputPickerPopover
+        else {
+            return
+        }
+        outputPickerPopover = nil
+        outputPickerAppIdentifier = nil
+    }
+
+    @objc private func toggleLoginItem(_ sender: NSMenuItem) {
+        loginItem.setEnabled(!loginItem.isEnabled)
         if loginItem.requiresApproval {
             loginItem.openSystemSettings()
         }
+        sender.state = loginItem.isEnabled ? .on : .off
         rebuild()
     }
 
     @objc private func showSettings(_ sender: NSButton) {
         let menu = NSMenu()
+        let login = NSMenuItem(
+            title: "Launch at Login",
+            action: #selector(toggleLoginItem(_:)),
+            keyEquivalent: "")
+        login.target = self
+        login.state = loginItem.isEnabled ? .on : .off
+        menu.addItem(login)
+
+        if loginItem.statusMessage != nil || loginItem.requiresApproval {
+            let loginSettings = NSMenuItem(
+                title: "Open Login Item Settings…",
+                action: #selector(openLoginSettings),
+                keyEquivalent: "")
+            loginSettings.target = self
+            menu.addItem(loginSettings)
+        }
+
+        menu.addItem(.separator())
         let install = NSMenuItem(
             title: "Install or Repair Virtual Mic…",
             action: #selector(installDriver),
@@ -807,15 +801,6 @@ final class MonoRoutePopoverController: NSViewController {
             keyEquivalent: "")
         log.target = self
         menu.addItem(log)
-
-        if loginItem.statusMessage != nil {
-            let loginSettings = NSMenuItem(
-                title: "Open Login Item Settings…",
-                action: #selector(openLoginSettings),
-                keyEquivalent: "")
-            loginSettings.target = self
-            menu.addItem(loginSettings)
-        }
 
         menu.addItem(.separator())
         let quit = NSMenuItem(
@@ -878,12 +863,6 @@ final class MonoRoutePopoverController: NSViewController {
         spacer.setContentCompressionResistancePriority(
             .defaultLow, for: .horizontal)
         return spacer
-    }
-
-    private func makeSeparator() -> NSBox {
-        let separator = NSBox()
-        separator.boxType = .separator
-        return separator
     }
 
     private func symbol(_ name: String, description: String) -> NSImage {
