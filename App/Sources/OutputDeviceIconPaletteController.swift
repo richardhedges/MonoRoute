@@ -4,6 +4,7 @@ import AppKit
 final class OutputDeviceIconPaletteController: NSViewController {
     private final class ChoiceButton: NSButton {
         var chosenSymbolName: String?
+        private var leadingIconView: NSImageView?
         var isSelectedChoice = false {
             didSet { updateAppearance() }
         }
@@ -55,6 +56,23 @@ final class OutputDeviceIconPaletteController: NSViewController {
             contentTintColor = isSelectedChoice
                 ? .controlAccentColor
                 : .secondaryLabelColor
+            leadingIconView?.contentTintColor = contentTintColor
+        }
+
+        func setLeadingIcon(_ image: NSImage) {
+            let icon = NSImageView(image: image)
+            icon.translatesAutoresizingMaskIntoConstraints = false
+            icon.imageScaling = .scaleProportionallyDown
+            addSubview(icon)
+            NSLayoutConstraint.activate([
+                icon.leadingAnchor.constraint(
+                    equalTo: leadingAnchor, constant: 12),
+                icon.centerYAnchor.constraint(equalTo: centerYAnchor),
+                icon.widthAnchor.constraint(equalToConstant: 15),
+                icon.heightAnchor.constraint(equalToConstant: 15)
+            ])
+            leadingIconView = icon
+            updateAppearance()
         }
     }
 
@@ -178,8 +196,14 @@ final class OutputDeviceIconPaletteController: NSViewController {
         button.chosenSymbolName = chosenSymbolName
         button.title = showsTitle ? "Automatic" : ""
         button.font = .systemFont(ofSize: 11, weight: .medium)
-        button.image = symbol(symbolName, description: label)
-        button.imagePosition = showsTitle ? .imageLeading : .imageOnly
+        let icon = symbol(symbolName, description: label)
+        if showsTitle {
+            button.imagePosition = .noImage
+            button.setLeadingIcon(icon)
+        } else {
+            button.image = icon
+            button.imagePosition = .imageOnly
+        }
         button.alignment = .center
         button.isBordered = false
         button.target = self
