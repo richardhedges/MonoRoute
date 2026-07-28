@@ -51,8 +51,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             self?.syncPopoverSize()
         }
 
-        routeManager.refresh()
         virtualMic.startIfEnabled()
+        routeManager.refresh()
         refreshTimer = Timer.scheduledTimer(
             withTimeInterval: 2.0, repeats: true
         ) { [weak self] _ in
@@ -72,7 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private func configureStatusButton() {
         guard let button = statusItem.button else { return }
         let image = NSImage(
-            systemSymbolName: "point.3.connected.trianglepath.dotted",
+            systemSymbolName: "waveform",
             accessibilityDescription: "MonoRoute")
         image?.isTemplate = true
         button.image = image

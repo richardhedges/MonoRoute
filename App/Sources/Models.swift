@@ -40,13 +40,3 @@ struct AudioAppInfo: Hashable {
         hasher.combine(persistenceIdentifier)
     }
 }
-
-final class RouteSelection: NSObject {
-    let appIdentifier: String
-    let deviceUID: String?
-
-    init(appIdentifier: String, deviceUID: String?) {
-        self.appIdentifier = appIdentifier
-        self.deviceUID = deviceUID
-    }
-}

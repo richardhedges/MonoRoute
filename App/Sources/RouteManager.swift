@@ -10,6 +10,7 @@ final class RouteManager {
     private let defaults = UserDefaults.standard
     private let mappingsKey = "applicationOutputMappings"
     private var routes: [String: ProcessRoute] = [:]
+    private var startingRoutes: [String: ProcessRoute] = [:]
     private var mappings: [String: String]
 
     init() {
@@ -59,9 +60,27 @@ final class RouteManager {
             routes.removeValue(forKey: identifier)
         }
 
+        var obsoleteStartingRouteIDs: [String] = []
+        for (identifier, route) in startingRoutes {
+            guard
+                let app = appsByIdentifier[identifier],
+                let mappedUID = mappings[identifier],
+                outputsByUID[mappedUID] != nil,
+                route.targetDeviceUID == mappedUID,
+                route.processObjectIDs == app.processObjectIDs
+            else {
+                obsoleteStartingRouteIDs.append(identifier)
+                continue
+            }
+        }
+        for identifier in obsoleteStartingRouteIDs {
+            startingRoutes.removeValue(forKey: identifier)
+        }
+
         for app in newApps {
             let identifier = app.persistenceIdentifier
             guard routes[identifier] == nil,
+                  startingRoutes[identifier] == nil,
                   let mappedUID = mappings[identifier],
                   let target = outputsByUID[mappedUID]
             else {
@@ -69,14 +88,12 @@ final class RouteManager {
             }
 
             let route = ProcessRoute(app: app, targetDevice: target)
-            do {
-                try route.start()
-                routes[identifier] = route
-                routeErrors.removeValue(forKey: identifier)
-            } catch {
-                route.stop()
-                routeErrors[identifier] = error.localizedDescription
-            }
+            startingRoutes[identifier] = route
+            routeErrors.removeValue(forKey: identifier)
+            start(route, for: app)
+            scheduleSlowStartNotice(
+                appIdentifier: identifier,
+                route: route)
         }
 
         for identifier in routeErrors.keys
@@ -93,9 +110,82 @@ final class RouteManager {
     }
 
     func stopAll() {
+        startingRoutes.removeAll()
         for route in routes.values {
             route.stop()
         }
         routes.removeAll()
+    }
+
+    private func start(_ route: ProcessRoute, for app: AudioAppInfo) {
+        let identifier = app.persistenceIdentifier
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let errorMessage: String?
+            do {
+                try route.start()
+                errorMessage = nil
+            } catch {
+                route.stop()
+                errorMessage = error.localizedDescription
+            }
+            await self?.finishStart(
+                route,
+                appIdentifier: identifier,
+                errorMessage: errorMessage)
+        }
+    }
+
+    private func scheduleSlowStartNotice(
+        appIdentifier: String,
+        route: ProcessRoute
+    ) {
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            guard let self,
+                  self.startingRoutes[appIdentifier] === route
+            else {
+                return
+            }
+            self.routeErrors[appIdentifier] =
+                "Waiting for Core Audio to start this route…"
+            self.onChanged?()
+        }
+    }
+
+    private func finishStart(
+        _ route: ProcessRoute,
+        appIdentifier: String,
+        errorMessage: String?
+    ) {
+        guard startingRoutes[appIdentifier] === route else {
+            Task.detached(priority: .utility) {
+                route.stop()
+            }
+            return
+        }
+        startingRoutes.removeValue(forKey: appIdentifier)
+
+        if let errorMessage {
+            routeErrors[appIdentifier] = errorMessage
+            onChanged?()
+            return
+        }
+
+        guard
+            mappings[appIdentifier] == route.targetDeviceUID,
+            let app = activeApps.first(where: {
+                $0.persistenceIdentifier == appIdentifier
+            }),
+            app.processObjectIDs == route.processObjectIDs
+        else {
+            Task.detached(priority: .utility) {
+                route.stop()
+            }
+            return
+        }
+
+        routes[appIdentifier] = route
+        routeErrors.removeValue(forKey: appIdentifier)
+        onChanged?()
     }
 }

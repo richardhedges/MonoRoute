@@ -4,6 +4,10 @@ private final class FlippedDocumentView: NSView {
     override var isFlipped: Bool { true }
 }
 
+private final class OutputPickerButton: NSButton {
+    var appIdentifier = ""
+}
+
 @MainActor
 final class MonoRoutePopoverController: NSViewController {
     private let virtualMic: VirtualMicController
@@ -16,6 +20,7 @@ final class MonoRoutePopoverController: NSViewController {
     var onQuit: (() -> Void)?
 
     private var contentStack: NSStackView!
+    private var outputPickerPopover: NSPopover?
 
     init(
         virtualMic: VirtualMicController,
@@ -346,26 +351,33 @@ final class MonoRoutePopoverController: NSViewController {
         labels.setContentCompressionResistancePriority(
             .defaultLow, for: .horizontal)
 
-        let output = NSPopUpButton()
-        output.controlSize = .small
-        output.font = .systemFont(ofSize: 11)
+        let output = OutputPickerButton()
+        output.appIdentifier = identifier
+        output.title = ""
+        output.image = symbol(
+            OutputDevicePickerController.symbolName(for: outputName),
+            description: "Choose output device")
+        output.imagePosition = .imageOnly
+        output.isBordered = false
         output.target = self
-        output.action = #selector(selectApplicationRoute(_:))
-        output.addItem(withTitle: "System Default")
-        output.lastItem?.representedObject = RouteSelection(
-            appIdentifier: identifier, deviceUID: nil)
-
-        for device in routeManager.outputDevices {
-            output.addItem(withTitle: device.name)
-            output.lastItem?.representedObject = RouteSelection(
-                appIdentifier: identifier, deviceUID: device.uid)
-        }
-        if let match = output.itemArray.first(where: {
-            ($0.representedObject as? RouteSelection)?.deviceUID == mappedUID
-        }) {
-            output.select(match)
-        }
-        output.widthAnchor.constraint(equalToConstant: 182).isActive = true
+        output.action = #selector(showOutputPicker(_:))
+        output.contentTintColor = mappedUID == nil
+            ? .secondaryLabelColor
+            : .controlAccentColor
+        output.wantsLayer = true
+        output.layer?.cornerRadius = 7
+        output.layer?.backgroundColor = mappedUID == nil
+            ? NSColor.quaternaryLabelColor
+                .withAlphaComponent(0.09).cgColor
+            : NSColor.controlAccentColor
+                .withAlphaComponent(0.15).cgColor
+        output.toolTip = "Output: \(outputName)"
+        output.setAccessibilityLabel("Output device for \(app.name)")
+        output.setAccessibilityValue(outputName)
+        NSLayoutConstraint.activate([
+            output.widthAnchor.constraint(equalToConstant: 34),
+            output.heightAnchor.constraint(equalToConstant: 30)
+        ])
 
         let stack = NSStackView(
             views: [iconView, labels, makeFlexibleSpacer(), output])
@@ -536,17 +548,38 @@ final class MonoRoutePopoverController: NSViewController {
         rebuild()
     }
 
-    @objc private func selectApplicationRoute(_ sender: NSPopUpButton) {
-        guard
-            let selection =
-                sender.selectedItem?.representedObject as? RouteSelection
-        else {
-            return
+    @objc private func showOutputPicker(_ sender: OutputPickerButton) {
+        outputPickerPopover?.performClose(nil)
+
+        let appIdentifier = sender.appIdentifier
+        let picker = OutputDevicePickerController(
+            devices: routeManager.outputDevices,
+            selectedDeviceUID: routeManager.selectedDeviceUID(
+                for: appIdentifier)
+        ) { [weak self] deviceUID in
+            guard let self else { return }
+            self.routeManager.setRoute(
+                appIdentifier: appIdentifier,
+                deviceUID: deviceUID)
+            self.outputPickerPopover?.performClose(nil)
+            self.outputPickerPopover = nil
+            self.rebuild()
         }
-        routeManager.setRoute(
-            appIdentifier: selection.appIdentifier,
-            deviceUID: selection.deviceUID)
-        rebuild()
+
+        let popover = NSPopover()
+        popover.behavior = .semitransient
+        popover.animates = true
+        popover.contentViewController = picker
+        _ = picker.view
+        let pickerSize = picker.preferredContentSize
+        picker.view.setFrameSize(pickerSize)
+        popover.contentSize = pickerSize
+        outputPickerPopover = popover
+        popover.show(
+            relativeTo: sender.bounds,
+            of: sender,
+            preferredEdge: .maxX)
+        popover.contentViewController?.view.window?.makeKey()
     }
 
     @objc private func toggleLoginItem(_ sender: NSButton) {

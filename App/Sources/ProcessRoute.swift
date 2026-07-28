@@ -83,8 +83,6 @@ final class ProcessRoute: @unchecked Sendable {
                 throw CoreAudioError.status(status, "Create routing IO proc")
             }
 
-            try disableHardwareInputStreams()
-
             status = AudioDeviceStart(aggregateID, ioProcID)
             guard status == noErr else {
                 throw CoreAudioError.status(status, "Start app output route")
@@ -177,82 +175,6 @@ final class ProcessRoute: @unchecked Sendable {
             usleep(10_000)
         }
         return false
-    }
-
-    /// Marks the wrapped output device's input streams unused by this IO proc.
-    ///
-    /// A process-tap aggregate built around a duplex interface exposes both the
-    /// interface's hardware inputs and the trailing tap stream(s). Leaving every
-    /// input marked active can power the interface's microphone path even though
-    /// this route only consumes the tap. Keep the trailing tap streams and turn
-    /// off all leading hardware-input streams before starting the device.
-    private func disableHardwareInputStreams() throws {
-        guard let ioProcID else {
-            throw CoreAudioError.status(
-                kAudioHardwareUnspecifiedError,
-                "Configure routing input stream usage")
-        }
-
-        let inputCount = CoreAudioService.streamCount(
-            device: aggregateID,
-            scope: kAudioObjectPropertyScopeInput)
-        let outputCount = CoreAudioService.streamCount(
-            device: aggregateID,
-            scope: kAudioObjectPropertyScopeOutput)
-        guard inputCount > 0, outputCount > 0 else {
-            throw CoreAudioError.status(
-                kAudioHardwareUnspecifiedError,
-                "Read routing stream layout")
-        }
-
-        let tapStreamCount = min(outputCount, inputCount)
-        guard inputCount > tapStreamCount else {
-            return
-        }
-
-        let headerSize =
-            MemoryLayout<UnsafeMutableRawPointer>.size +
-            MemoryLayout<UInt32>.size
-        let totalSize =
-            headerSize + inputCount * MemoryLayout<UInt32>.size
-        let raw = UnsafeMutableRawPointer.allocate(
-            byteCount: totalSize,
-            alignment: MemoryLayout<UnsafeMutableRawPointer>.alignment)
-        defer { raw.deallocate() }
-
-        raw.storeBytes(
-            of: unsafeBitCast(ioProcID, to: UnsafeMutableRawPointer.self),
-            as: UnsafeMutableRawPointer.self)
-        raw.storeBytes(
-            of: UInt32(inputCount),
-            toByteOffset: MemoryLayout<UnsafeMutableRawPointer>.size,
-            as: UInt32.self)
-
-        let flags = raw.advanced(by: headerSize)
-        for index in 0..<inputCount {
-            let isTapStream: UInt32 =
-                index >= inputCount - tapStreamCount ? 1 : 0
-            flags.advanced(
-                by: index * MemoryLayout<UInt32>.size
-            ).storeBytes(of: isTapStream, as: UInt32.self)
-        }
-
-        var address = AudioObjectPropertyAddress(
-            mSelector: kAudioDevicePropertyIOProcStreamUsage,
-            mScope: kAudioObjectPropertyScopeInput,
-            mElement: kAudioObjectPropertyElementMain)
-        let status = AudioObjectSetPropertyData(
-            aggregateID,
-            &address,
-            0,
-            nil,
-            UInt32(totalSize),
-            raw)
-        guard status == noErr else {
-            throw CoreAudioError.status(
-                status,
-                "Disable wrapped hardware input streams")
-        }
     }
 
     private static func clear(
