@@ -39,7 +39,7 @@ starts writing Core Audio object properties.
 
 ## Install the beta
 
-1. Download `MonoRoute-v0.1.0-beta.1-macOS-universal.zip` from the latest
+1. Download `MonoRoute-v0.1.0-beta.2-macOS-universal.zip` from the latest
    GitHub pre-release.
 2. Extract it and move `MonoRoute.app` to `/Applications`.
 3. Open MonoRoute and choose **Install or repair virtual mic…** from its
@@ -84,10 +84,12 @@ Scripts/run.sh
 
 Use the menu-bar icon to:
 
+- Turn the virtual microphone on or off.
 - Install or repair `MonoRoute Mic`.
 - Select any available input device.
 - Route an actively playing application to an output device.
 - Return an application to `System Default (Unmanaged)`.
+- Configure MonoRoute to launch automatically when you log in.
 
 Installing or repairing the virtual-mic driver restarts Core Audio once so
 macOS can load the plug-in. MonoRoute does not select a default device during

@@ -20,14 +20,40 @@ final class VirtualMicController {
 
     private(set) var state: State = .stopped
     private(set) var selectedInputUID: String?
+    private(set) var isEnabled: Bool
     var onStateChanged: (() -> Void)?
 
     private var process: Process?
     private let defaults = UserDefaults.standard
     private let inputDefaultsKey = "virtualMicInputUID"
+    private let enabledDefaultsKey = "virtualMicEnabled"
 
     init() {
         selectedInputUID = defaults.string(forKey: inputDefaultsKey)
+        if defaults.object(forKey: enabledDefaultsKey) == nil {
+            isEnabled = true
+        } else {
+            isEnabled = defaults.bool(forKey: enabledDefaultsKey)
+        }
+    }
+
+    func startIfEnabled() {
+        if isEnabled {
+            start()
+        } else {
+            state = .stopped
+            onStateChanged?()
+        }
+    }
+
+    func setEnabled(_ enabled: Bool) {
+        isEnabled = enabled
+        defaults.set(enabled, forKey: enabledDefaultsKey)
+        if enabled {
+            start()
+        } else {
+            stop()
+        }
     }
 
     func start() {
@@ -56,7 +82,11 @@ final class VirtualMicController {
     func selectInput(uid: String) {
         selectedInputUID = uid
         defaults.set(uid, forKey: inputDefaultsKey)
-        launchBridge(inputUID: uid)
+        if isEnabled {
+            launchBridge(inputUID: uid)
+        } else {
+            onStateChanged?()
+        }
     }
 
     func stop() {

@@ -1,0 +1,659 @@
+import AppKit
+
+private final class FlippedDocumentView: NSView {
+    override var isFlipped: Bool { true }
+}
+
+@MainActor
+final class MonoRoutePopoverController: NSViewController {
+    private let virtualMic: VirtualMicController
+    private let routeManager: RouteManager
+    private let loginItem: LoginItemController
+    private let installErrorProvider: () -> String?
+
+    var onInstallDriver: (() -> Void)?
+    var onOpenLog: (() -> Void)?
+    var onQuit: (() -> Void)?
+
+    private var contentStack: NSStackView!
+
+    init(
+        virtualMic: VirtualMicController,
+        routeManager: RouteManager,
+        loginItem: LoginItemController,
+        installErrorProvider: @escaping () -> String?
+    ) {
+        self.virtualMic = virtualMic
+        self.routeManager = routeManager
+        self.loginItem = loginItem
+        self.installErrorProvider = installErrorProvider
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func loadView() {
+        let effect = NSVisualEffectView()
+        effect.material = .popover
+        effect.blendingMode = .withinWindow
+        effect.state = .active
+        view = effect
+
+        contentStack = NSStackView()
+        contentStack.orientation = .vertical
+        contentStack.alignment = .leading
+        contentStack.distribution = .fill
+        contentStack.spacing = 12
+        contentStack.translatesAutoresizingMaskIntoConstraints = false
+        effect.addSubview(contentStack)
+
+        NSLayoutConstraint.activate([
+            contentStack.leadingAnchor.constraint(
+                equalTo: effect.leadingAnchor, constant: 16),
+            contentStack.trailingAnchor.constraint(
+                equalTo: effect.trailingAnchor, constant: -16),
+            contentStack.topAnchor.constraint(
+                equalTo: effect.topAnchor, constant: 14),
+            contentStack.bottomAnchor.constraint(
+                equalTo: effect.bottomAnchor, constant: -14)
+        ])
+
+        rebuild()
+    }
+
+    func refresh() {
+        guard isViewLoaded else { return }
+        rebuild()
+    }
+
+    private func rebuild() {
+        for arranged in contentStack.arrangedSubviews {
+            contentStack.removeArrangedSubview(arranged)
+            arranged.removeFromSuperview()
+        }
+
+        addFullWidth(makeHeader())
+        addFullWidth(makeMicrophoneCard())
+        if let installError = installErrorProvider() {
+            let warning = makeLabel(
+                installError,
+                font: .systemFont(ofSize: 11),
+                color: .systemRed)
+            warning.maximumNumberOfLines = 2
+            addFullWidth(warning)
+        }
+        addFullWidth(makeAppsHeader())
+        addFullWidth(makeAppsList())
+        addFullWidth(makeSeparator())
+        addFullWidth(makeFooter())
+
+        if let message = loginItem.errorMessage ?? loginItem.statusMessage {
+            let warning = makeLabel(
+                message,
+                font: .systemFont(ofSize: 11),
+                color: .systemOrange)
+            warning.maximumNumberOfLines = 2
+            addFullWidth(warning)
+        }
+
+        let appRows = max(1, routeManager.activeApps.count)
+        let listHeight = min(286, max(78, CGFloat(appRows * 58)))
+        preferredContentSize = NSSize(
+            width: 470,
+            height: min(620, 264 + listHeight))
+    }
+
+    private func makeHeader() -> NSView {
+        let icon = NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
+        icon.size = NSSize(width: 36, height: 36)
+        let iconView = NSImageView(image: icon)
+        iconView.imageScaling = .scaleProportionallyUpOrDown
+        NSLayoutConstraint.activate([
+            iconView.widthAnchor.constraint(equalToConstant: 36),
+            iconView.heightAnchor.constraint(equalToConstant: 36)
+        ])
+
+        let title = makeLabel(
+            "MonoRoute",
+            font: .systemFont(ofSize: 16, weight: .semibold))
+        let status = makeLabel(
+            virtualMicStatus,
+            font: .systemFont(ofSize: 11),
+            color: virtualMicStatusColor)
+        status.lineBreakMode = .byTruncatingTail
+
+        let labels = NSStackView(views: [title, status])
+        labels.orientation = .vertical
+        labels.alignment = .leading
+        labels.spacing = 1
+
+        let spacer = makeFlexibleSpacer()
+
+        let micSwitch = NSSwitch()
+        micSwitch.controlSize = .small
+        micSwitch.state = virtualMic.isEnabled ? .on : .off
+        micSwitch.target = self
+        micSwitch.action = #selector(toggleVirtualMic(_:))
+        micSwitch.toolTip = "Turn MonoRoute Mic on or off"
+
+        let settings = NSButton(
+            image: symbol("gearshape.fill", description: "Settings"),
+            target: self,
+            action: #selector(showSettings(_:)))
+        settings.isBordered = false
+        settings.imagePosition = .imageOnly
+        settings.contentTintColor = .secondaryLabelColor
+        settings.toolTip = "MonoRoute settings"
+        NSLayoutConstraint.activate([
+            settings.widthAnchor.constraint(equalToConstant: 28),
+            settings.heightAnchor.constraint(equalToConstant: 28)
+        ])
+
+        let row = NSStackView(
+            views: [iconView, labels, spacer, micSwitch, settings])
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.spacing = 10
+        return row
+    }
+
+    private func makeMicrophoneCard() -> NSView {
+        let box = NSBox()
+        box.boxType = .custom
+        box.borderWidth = 1
+        box.borderColor = NSColor.separatorColor.withAlphaComponent(0.7)
+        box.cornerRadius = 10
+        box.fillColor = NSColor.controlBackgroundColor.withAlphaComponent(0.72)
+
+        let card = NSStackView()
+        card.orientation = .vertical
+        card.alignment = .leading
+        card.spacing = 9
+        card.translatesAutoresizingMaskIntoConstraints = false
+        box.contentView?.addSubview(card)
+
+        guard let contentView = box.contentView else { return box }
+        NSLayoutConstraint.activate([
+            card.leadingAnchor.constraint(
+                equalTo: contentView.leadingAnchor, constant: 12),
+            card.trailingAnchor.constraint(
+                equalTo: contentView.trailingAnchor, constant: -12),
+            card.topAnchor.constraint(
+                equalTo: contentView.topAnchor, constant: 10),
+            card.bottomAnchor.constraint(
+                equalTo: contentView.bottomAnchor, constant: -10)
+        ])
+
+        let header = NSStackView()
+        header.orientation = .horizontal
+        header.alignment = .centerY
+        header.spacing = 8
+        let heading = sectionLabel("VIRTUAL MICROPHONE")
+        header.addArrangedSubview(heading)
+        header.addArrangedSubview(makeFlexibleSpacer())
+        header.addArrangedSubview(makeStatusPill())
+        card.addArrangedSubview(header)
+        header.widthAnchor.constraint(equalTo: card.widthAnchor).isActive = true
+
+        let sourceIcon = NSImageView(
+            image: symbol("mic.fill", description: "Microphone source"))
+        sourceIcon.contentTintColor = .secondaryLabelColor
+        NSLayoutConstraint.activate([
+            sourceIcon.widthAnchor.constraint(equalToConstant: 22),
+            sourceIcon.heightAnchor.constraint(equalToConstant: 22)
+        ])
+
+        let sourcePopup = NSPopUpButton()
+        sourcePopup.controlSize = .regular
+        sourcePopup.font = .systemFont(ofSize: 13)
+        sourcePopup.target = self
+        sourcePopup.action = #selector(selectInput(_:))
+        let inputs = CoreAudioService.inputDevices()
+        for input in inputs {
+            sourcePopup.addItem(withTitle: input.name)
+            sourcePopup.lastItem?.representedObject = input.uid
+            sourcePopup.lastItem?.toolTip =
+                "\(input.inputChannels) channels · " +
+                "\(Int(input.sampleRate)) Hz · preferred pair " +
+                "\(input.preferredInputChannels.left)/" +
+                "\(input.preferredInputChannels.right)"
+        }
+        if inputs.isEmpty {
+            sourcePopup.addItem(withTitle: "No input devices available")
+            sourcePopup.lastItem?.isEnabled = false
+        } else if let selected = virtualMic.selectedInputUID,
+                  let selectedItem = sourcePopup.itemArray.first(
+                    where: { ($0.representedObject as? String) == selected }) {
+            sourcePopup.select(selectedItem)
+        }
+
+        let sourceRow = NSStackView(views: [sourceIcon, sourcePopup])
+        sourceRow.orientation = .horizontal
+        sourceRow.alignment = .centerY
+        sourceRow.spacing = 9
+        sourcePopup.setContentCompressionResistancePriority(
+            .defaultLow, for: .horizontal)
+        card.addArrangedSubview(sourceRow)
+        sourceRow.widthAnchor.constraint(equalTo: card.widthAnchor).isActive = true
+
+        let detail = makeLabel(
+            microphoneDetail,
+            font: .systemFont(ofSize: 11),
+            color: virtualMicDetailColor)
+        detail.maximumNumberOfLines = 2
+        card.addArrangedSubview(detail)
+        detail.widthAnchor.constraint(equalTo: card.widthAnchor).isActive = true
+
+        return box
+    }
+
+    private func makeAppsHeader() -> NSView {
+        let title = sectionLabel("APPS")
+        let count = makeLabel(
+            "\(routeManager.activeApps.count) PLAYING",
+            font: .systemFont(ofSize: 10, weight: .medium),
+            color: .tertiaryLabelColor)
+        let row = NSStackView(
+            views: [title, makeFlexibleSpacer(), count])
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        return row
+    }
+
+    private func makeAppsList() -> NSView {
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.distribution = .fill
+        stack.spacing = 5
+
+        if routeManager.activeApps.isEmpty {
+            let empty = makeEmptyAppsView()
+            stack.addArrangedSubview(empty)
+            empty.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        } else {
+            for app in routeManager.activeApps {
+                let row = makeAppRow(app)
+                stack.addArrangedSubview(row)
+                row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+            }
+        }
+
+        guard routeManager.activeApps.count > 5 else {
+            return stack
+        }
+
+        let scroll = NSScrollView()
+        scroll.drawsBackground = false
+        scroll.borderType = .noBorder
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+
+        let document = FlippedDocumentView()
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        document.addSubview(stack)
+        scroll.documentView = document
+
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: document.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: document.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: document.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: document.bottomAnchor),
+            document.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor)
+        ])
+        scroll.heightAnchor.constraint(
+            equalToConstant: 286
+        ).isActive = true
+        return scroll
+    }
+
+    private func makeAppRow(_ app: AudioAppInfo) -> NSView {
+        let row = NSView()
+
+        let icon = app.icon.copy() as? NSImage ?? app.icon
+        icon.size = NSSize(width: 30, height: 30)
+        let iconView = NSImageView(image: icon)
+        iconView.imageScaling = .scaleProportionallyUpOrDown
+        NSLayoutConstraint.activate([
+            iconView.widthAnchor.constraint(equalToConstant: 30),
+            iconView.heightAnchor.constraint(equalToConstant: 30)
+        ])
+
+        let title = makeLabel(
+            app.name,
+            font: .systemFont(ofSize: 13, weight: .medium))
+        title.lineBreakMode = .byTruncatingTail
+        title.maximumNumberOfLines = 1
+
+        let identifier = app.persistenceIdentifier
+        let mappedUID = routeManager.selectedDeviceUID(for: identifier)
+        let outputName = mappedUID.flatMap { uid in
+            routeManager.outputDevices.first(where: { $0.uid == uid })?.name
+        } ?? "System Default"
+        let routeError = routeManager.routeErrors[identifier]
+        let subtitle = makeLabel(
+            routeError ?? outputName,
+            font: .systemFont(ofSize: 10),
+            color: routeError == nil ? .secondaryLabelColor : .systemRed)
+        subtitle.lineBreakMode = .byTruncatingTail
+
+        let labels = NSStackView(views: [title, subtitle])
+        labels.orientation = .vertical
+        labels.alignment = .leading
+        labels.spacing = 1
+        labels.setContentCompressionResistancePriority(
+            .defaultLow, for: .horizontal)
+
+        let output = NSPopUpButton()
+        output.controlSize = .small
+        output.font = .systemFont(ofSize: 11)
+        output.target = self
+        output.action = #selector(selectApplicationRoute(_:))
+        output.addItem(withTitle: "System Default")
+        output.lastItem?.representedObject = RouteSelection(
+            appIdentifier: identifier, deviceUID: nil)
+
+        for device in routeManager.outputDevices {
+            output.addItem(withTitle: device.name)
+            output.lastItem?.representedObject = RouteSelection(
+                appIdentifier: identifier, deviceUID: device.uid)
+        }
+        if let match = output.itemArray.first(where: {
+            ($0.representedObject as? RouteSelection)?.deviceUID == mappedUID
+        }) {
+            output.select(match)
+        }
+        output.widthAnchor.constraint(equalToConstant: 182).isActive = true
+
+        let stack = NSStackView(
+            views: [iconView, labels, makeFlexibleSpacer(), output])
+        stack.orientation = .horizontal
+        stack.alignment = .centerY
+        stack.spacing = 9
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        row.addSubview(stack)
+
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 4),
+            stack.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -4),
+            stack.topAnchor.constraint(equalTo: row.topAnchor, constant: 5),
+            stack.bottomAnchor.constraint(equalTo: row.bottomAnchor, constant: -5),
+            row.heightAnchor.constraint(greaterThanOrEqualToConstant: 54)
+        ])
+        return row
+    }
+
+    private func makeEmptyAppsView() -> NSView {
+        let icon = NSImageView(
+            image: symbol("waveform.slash", description: "No audio applications"))
+        icon.contentTintColor = .tertiaryLabelColor
+        NSLayoutConstraint.activate([
+            icon.widthAnchor.constraint(equalToConstant: 24),
+            icon.heightAnchor.constraint(equalToConstant: 24)
+        ])
+
+        let title = makeLabel(
+            "No applications currently playing audio",
+            font: .systemFont(ofSize: 12, weight: .medium),
+            color: .secondaryLabelColor)
+        let detail = makeLabel(
+            "Start playback and the app will appear here.",
+            font: .systemFont(ofSize: 10),
+            color: .tertiaryLabelColor)
+        let labels = NSStackView(views: [title, detail])
+        labels.orientation = .vertical
+        labels.alignment = .leading
+        labels.spacing = 2
+
+        let stack = NSStackView(
+            views: [icon, labels, makeFlexibleSpacer()])
+        stack.orientation = .horizontal
+        stack.alignment = .centerY
+        stack.spacing = 10
+        stack.edgeInsets = NSEdgeInsets(top: 14, left: 6, bottom: 14, right: 6)
+        return stack
+    }
+
+    private func makeFooter() -> NSView {
+        let login = NSButton(
+            checkboxWithTitle: "Launch at Login",
+            target: self,
+            action: #selector(toggleLoginItem(_:)))
+        login.controlSize = .small
+        login.font = .systemFont(ofSize: 11)
+        login.state = loginItem.isEnabled ? .on : .off
+
+        let safetyIcon = NSImageView(
+            image: symbol("checkmark.shield.fill", description: "Safe routing"))
+        safetyIcon.contentTintColor = .systemGreen
+        NSLayoutConstraint.activate([
+            safetyIcon.widthAnchor.constraint(equalToConstant: 14),
+            safetyIcon.heightAnchor.constraint(equalToConstant: 14)
+        ])
+        let safety = makeLabel(
+            "System defaults untouched",
+            font: .systemFont(ofSize: 10),
+            color: .tertiaryLabelColor)
+
+        let row = NSStackView(
+            views: [login, makeFlexibleSpacer(), safetyIcon, safety])
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.spacing = 5
+        return row
+    }
+
+    private func makeStatusPill() -> NSView {
+        let dot = NSView()
+        dot.wantsLayer = true
+        dot.layer?.backgroundColor = virtualMicStatusColor.cgColor
+        dot.layer?.cornerRadius = 3
+        NSLayoutConstraint.activate([
+            dot.widthAnchor.constraint(equalToConstant: 6),
+            dot.heightAnchor.constraint(equalToConstant: 6)
+        ])
+        let label = makeLabel(
+            virtualMic.isEnabled ? virtualMic.state.label.uppercased() : "OFF",
+            font: .systemFont(ofSize: 9, weight: .semibold),
+            color: .secondaryLabelColor)
+        let stack = NSStackView(views: [dot, label])
+        stack.orientation = .horizontal
+        stack.alignment = .centerY
+        stack.spacing = 5
+        return stack
+    }
+
+    private var virtualMicStatus: String {
+        if !virtualMic.isEnabled {
+            return "Virtual mic is off"
+        }
+        switch virtualMic.state {
+        case .running:
+            return "Mono mic active · 48 kHz"
+        case .starting:
+            return "Starting virtual mic…"
+        case .stopped:
+            return "Virtual mic stopped"
+        case .failed:
+            return "Virtual mic needs attention"
+        }
+    }
+
+    private var virtualMicStatusColor: NSColor {
+        if !virtualMic.isEnabled {
+            return .tertiaryLabelColor
+        }
+        switch virtualMic.state {
+        case .running:
+            return .systemGreen
+        case .starting:
+            return .systemOrange
+        case .stopped, .failed:
+            return .systemRed
+        }
+    }
+
+    private var microphoneDetail: String {
+        if case let .failed(message) = virtualMic.state {
+            return message
+        }
+        if !virtualMic.isEnabled {
+            return "Choose a source now; it will be used when the virtual mic is enabled."
+        }
+        guard
+            let uid = virtualMic.selectedInputUID,
+            let input = CoreAudioService.inputDevices().first(
+                where: { $0.uid == uid })
+        else {
+            return "MonoRoute Mic · one channel · 48 kHz"
+        }
+        let pair = input.inputChannels == 1
+            ? "channel 1"
+            : "channels \(input.preferredInputChannels.left)/" +
+                "\(input.preferredInputChannels.right)"
+        return "\(pair) → mono · MonoRoute Mic · 48 kHz"
+    }
+
+    private var virtualMicDetailColor: NSColor {
+        if case .failed = virtualMic.state {
+            return .systemRed
+        }
+        return .secondaryLabelColor
+    }
+
+    @objc private func toggleVirtualMic(_ sender: NSSwitch) {
+        virtualMic.setEnabled(sender.state == .on)
+        rebuild()
+    }
+
+    @objc private func selectInput(_ sender: NSPopUpButton) {
+        guard let uid = sender.selectedItem?.representedObject as? String else {
+            return
+        }
+        virtualMic.selectInput(uid: uid)
+        rebuild()
+    }
+
+    @objc private func selectApplicationRoute(_ sender: NSPopUpButton) {
+        guard
+            let selection =
+                sender.selectedItem?.representedObject as? RouteSelection
+        else {
+            return
+        }
+        routeManager.setRoute(
+            appIdentifier: selection.appIdentifier,
+            deviceUID: selection.deviceUID)
+        rebuild()
+    }
+
+    @objc private func toggleLoginItem(_ sender: NSButton) {
+        loginItem.setEnabled(sender.state == .on)
+        if loginItem.requiresApproval {
+            loginItem.openSystemSettings()
+        }
+        rebuild()
+    }
+
+    @objc private func showSettings(_ sender: NSButton) {
+        let menu = NSMenu()
+        let install = NSMenuItem(
+            title: "Install or Repair Virtual Mic…",
+            action: #selector(installDriver),
+            keyEquivalent: "")
+        install.target = self
+        menu.addItem(install)
+
+        let log = NSMenuItem(
+            title: "Open Log",
+            action: #selector(openLog),
+            keyEquivalent: "")
+        log.target = self
+        menu.addItem(log)
+
+        if loginItem.statusMessage != nil {
+            let loginSettings = NSMenuItem(
+                title: "Open Login Item Settings…",
+                action: #selector(openLoginSettings),
+                keyEquivalent: "")
+            loginSettings.target = self
+            menu.addItem(loginSettings)
+        }
+
+        menu.addItem(.separator())
+        let quit = NSMenuItem(
+            title: "Quit MonoRoute",
+            action: #selector(quit),
+            keyEquivalent: "q")
+        quit.target = self
+        menu.addItem(quit)
+        menu.popUp(
+            positioning: nil,
+            at: NSPoint(x: sender.bounds.maxX, y: sender.bounds.minY),
+            in: sender)
+    }
+
+    @objc private func installDriver() {
+        onInstallDriver?()
+    }
+
+    @objc private func openLog() {
+        onOpenLog?()
+    }
+
+    @objc private func openLoginSettings() {
+        loginItem.openSystemSettings()
+    }
+
+    @objc private func quit() {
+        onQuit?()
+    }
+
+    private func addFullWidth(_ view: NSView) {
+        contentStack.addArrangedSubview(view)
+        view.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
+    }
+
+    private func makeLabel(
+        _ text: String,
+        font: NSFont,
+        color: NSColor = .labelColor
+    ) -> NSTextField {
+        let label = NSTextField(labelWithString: text)
+        label.font = font
+        label.textColor = color
+        label.isSelectable = false
+        return label
+    }
+
+    private func sectionLabel(_ text: String) -> NSTextField {
+        let label = makeLabel(
+            text,
+            font: .systemFont(ofSize: 11, weight: .semibold),
+            color: .secondaryLabelColor)
+        label.setContentHuggingPriority(.required, for: .horizontal)
+        return label
+    }
+
+    private func makeFlexibleSpacer() -> NSView {
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        spacer.setContentCompressionResistancePriority(
+            .defaultLow, for: .horizontal)
+        return spacer
+    }
+
+    private func makeSeparator() -> NSBox {
+        let separator = NSBox()
+        separator.boxType = .separator
+        return separator
+    }
+
+    private func symbol(_ name: String, description: String) -> NSImage {
+        NSImage(
+            systemSymbolName: name,
+            accessibilityDescription: description) ?? NSImage()
+    }
+}

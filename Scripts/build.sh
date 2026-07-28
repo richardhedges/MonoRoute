@@ -41,6 +41,8 @@ cp "$blackhole_root/LICENSE" \
     "$driver_bundle/Contents/Resources/LICENSE"
 cp "$project_root/Installer/install-driver.sh" \
     "$app_resources/install-driver.sh"
+cp "$project_root/App/Resources/MonoRoute.icns" \
+    "$app_resources/MonoRoute.icns"
 chmod +x "$app_resources/install-driver.sh"
 
 common_c_flags=(
@@ -98,6 +100,7 @@ swiftc \
     -framework AppKit \
     -framework AudioToolbox \
     -framework CoreAudio \
+    -framework ServiceManagement \
     -o "$build_root/MonoRoute.x86_64"
 swiftc \
     -O \
@@ -108,6 +111,7 @@ swiftc \
     -framework AppKit \
     -framework AudioToolbox \
     -framework CoreAudio \
+    -framework ServiceManagement \
     -o "$build_root/MonoRoute.arm64"
 lipo -create \
     "$build_root/MonoRoute.x86_64" \

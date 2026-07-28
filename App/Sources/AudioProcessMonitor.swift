@@ -14,6 +14,7 @@ enum AudioProcessMonitor {
             runningApps.map { ($0.processIdentifier, $0) },
             uniquingKeysWith: { _, latest in latest })
         let ownPID = ProcessInfo.processInfo.processIdentifier
+        let ownBundleID = Bundle.main.bundleIdentifier
 
         var grouped: [pid_t: AudioAppInfo] = [:]
         for objectID in processObjects {
@@ -35,6 +36,9 @@ enum AudioProcessMonitor {
             let name = resolved?.localizedName ??
                 bundleID?.components(separatedBy: ".").last ??
                 "Process \(pid)"
+            if bundleID == ownBundleID {
+                continue
+            }
             if isSystemAudioProcess(bundleID: bundleID, name: name) {
                 continue
             }
