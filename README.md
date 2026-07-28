@@ -8,6 +8,8 @@ separate jobs:
 2. Route individual applications to selected output devices without changing
    the macOS default input or output device.
 
+![MonoRoute menu showing virtual microphone input selection and per-application output routing](docs/monoroute-menu.png)
+
 The virtual microphone is intended for voice applications that behave poorly
 with multichannel audio interfaces - looking at you Discord! MonoRoute reads
 the selected interface, uses its preferred stereo pair when available,
@@ -39,7 +41,7 @@ starts writing Core Audio object properties.
 
 ## Install the beta
 
-1. Download `MonoRoute-v0.1.0-beta.3-macOS-universal.zip` from the latest
+1. Download `MonoRoute-v0.1.0-beta.4-macOS-universal.zip` from the latest
    GitHub pre-release.
 2. Extract it and move `MonoRoute.app` to `/Applications`.
 3. Open MonoRoute and choose **Install or repair virtual mic…** from its
