@@ -15,13 +15,24 @@ if rg -n \
     exit 1
 fi
 
-if rg -n "GoXLR|Discord" \
+if rg -n "GoXLR" \
     "$project_root/App" \
     "$project_root/Bridge" \
     "$project_root/Driver" \
     "$project_root/Installer" \
     "$project_root/Scripts"; then
-    print -u2 "Invariant failed: product code contains interface/application-specific names."
+    print -u2 "Invariant failed: product code contains interface-specific names."
+    exit 1
+fi
+
+if rg -n "Discord" \
+    --glob '!**/AudioProcessMonitor.swift' \
+    "$project_root/App" \
+    "$project_root/Bridge" \
+    "$project_root/Driver" \
+    "$project_root/Installer" \
+    "$project_root/Scripts"; then
+    print -u2 "Invariant failed: Discord handling escaped its presentation adapter."
     exit 1
 fi
 

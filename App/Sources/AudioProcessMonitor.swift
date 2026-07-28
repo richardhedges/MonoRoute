@@ -26,16 +26,28 @@ enum AudioProcessMonitor {
                 continue
             }
 
-            let resolved = resolveApplication(
+            let sourceApplication = appsByPID[pid]
+            let discordHost = sourceApplication.flatMap {
+                discordHostApplication(
+                    for: $0,
+                    appsByPID: appsByPID)
+            }
+            let resolved = discordHost ?? resolveApplication(
                 pid: pid, appsByPID: appsByPID)
+            let isDiscordChat = discordHost != nil
             let parentPID = resolved?.processIdentifier ?? pid
-            let bundleID = resolved?.bundleIdentifier ??
+            let processBundleID = sourceApplication?.bundleIdentifier ??
                 (try? CoreAudioService.readString(
                     object: objectID,
                     selector: kAudioProcessPropertyBundleID))
-            let name = resolved?.localizedName ??
-                bundleID?.components(separatedBy: ".").last ??
-                "Process \(pid)"
+            let bundleID = isDiscordChat
+                ? processBundleID
+                : resolved?.bundleIdentifier ?? processBundleID
+            let name = isDiscordChat
+                ? "Discord Chat"
+                : resolved?.localizedName ??
+                    bundleID?.components(separatedBy: ".").last ??
+                    "Process \(pid)"
             if bundleID == ownBundleID {
                 continue
             }
@@ -54,9 +66,9 @@ enum AudioProcessMonitor {
                 grouped[parentPID] = AudioAppInfo(
                     pid: parentPID,
                     processObjectIDs: merged,
-                    name: existing.name,
-                    bundleID: existing.bundleID,
-                    icon: existing.icon)
+                    name: isDiscordChat ? name : existing.name,
+                    bundleID: isDiscordChat ? bundleID : existing.bundleID,
+                    icon: isDiscordChat ? icon : existing.icon)
             } else {
                 grouped[parentPID] = AudioAppInfo(
                     pid: parentPID,
@@ -116,6 +128,41 @@ enum AudioProcessMonitor {
             currentPID = parent
         }
         return nil
+    }
+
+    private static func discordHostApplication(
+        for helper: NSRunningApplication,
+        appsByPID: [pid_t: NSRunningApplication]
+    ) -> NSRunningApplication? {
+        let rendererSuffix = ".helper.Renderer"
+        guard
+            let helperBundleID = helper.bundleIdentifier,
+            helperBundleID.lowercased().hasSuffix(
+                rendererSuffix.lowercased()),
+            let helperURL = helper.bundleURL
+        else {
+            return nil
+        }
+
+        let hostBundleID = String(
+            helperBundleID.dropLast(rendererSuffix.count))
+        guard hostBundleID.lowercased().contains("discord") else {
+            return nil
+        }
+
+        return appsByPID.values.first { candidate in
+            guard
+                candidate.bundleIdentifier?.caseInsensitiveCompare(
+                    hostBundleID) == .orderedSame,
+                let hostURL = candidate.bundleURL
+            else {
+                return false
+            }
+            let frameworksPath = hostURL.standardizedFileURL
+                .appendingPathComponent("Contents/Frameworks")
+                .path + "/"
+            return helperURL.standardizedFileURL.path.hasPrefix(frameworksPath)
+        }
     }
 
     private static func isSystemAudioProcess(
