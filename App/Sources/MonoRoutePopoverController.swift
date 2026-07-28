@@ -68,11 +68,14 @@ final class MonoRoutePopoverController: NSViewController, NSPopoverDelegate {
 
     var onInstallDriver: (() -> Void)?
     var onOpenLog: (() -> Void)?
+    var onDismissPopover: (() -> Void)?
     var onQuit: (() -> Void)?
 
     private var contentStack: NSStackView!
     private var outputPickerPopover: NSPopover?
     private var outputPickerAppIdentifier: String?
+    private var pickerClosuresKeepingParentOpen: Set<ObjectIdentifier> = []
+    private var externalClickMonitor: Any?
 
     init(
         virtualMic: VirtualMicController,
@@ -705,10 +708,8 @@ final class MonoRoutePopoverController: NSViewController, NSPopoverDelegate {
         if let current = outputPickerPopover, current.isShown {
             let shouldToggleClosed =
                 outputPickerAppIdentifier == sender.appIdentifier
-            current.performClose(nil)
+            closeOutputPicker(keepingParentOpen: true)
             if shouldToggleClosed {
-                outputPickerPopover = nil
-                outputPickerAppIdentifier = nil
                 return
             }
         }
@@ -723,9 +724,7 @@ final class MonoRoutePopoverController: NSViewController, NSPopoverDelegate {
             self.routeManager.setRoute(
                 appIdentifier: appIdentifier,
                 deviceUID: deviceUID)
-            self.outputPickerPopover?.performClose(nil)
-            self.outputPickerPopover = nil
-            self.outputPickerAppIdentifier = nil
+            self.closeOutputPicker(keepingParentOpen: true)
             self.rebuild()
         }
 
@@ -745,17 +744,59 @@ final class MonoRoutePopoverController: NSViewController, NSPopoverDelegate {
             of: sender,
             preferredEdge: .maxX)
         popover.contentViewController?.view.window?.makeKey()
+        startExternalClickMonitor()
+    }
+
+    private func closeOutputPicker(keepingParentOpen: Bool) {
+        guard let picker = outputPickerPopover else { return }
+        stopExternalClickMonitor()
+        if keepingParentOpen {
+            pickerClosuresKeepingParentOpen.insert(ObjectIdentifier(picker))
+        }
+        picker.performClose(nil)
+        if picker === outputPickerPopover {
+            outputPickerPopover = nil
+            outputPickerAppIdentifier = nil
+        }
+    }
+
+    private func startExternalClickMonitor() {
+        stopExternalClickMonitor()
+        externalClickMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        ) { [weak self] _ in
+            DispatchQueue.main.async {
+                guard
+                    let self,
+                    self.outputPickerPopover?.isShown == true
+                else {
+                    return
+                }
+                self.closeOutputPicker(keepingParentOpen: false)
+            }
+        }
+    }
+
+    private func stopExternalClickMonitor() {
+        guard let externalClickMonitor else { return }
+        NSEvent.removeMonitor(externalClickMonitor)
+        self.externalClickMonitor = nil
     }
 
     func popoverDidClose(_ notification: Notification) {
-        guard
-            let closedPopover = notification.object as? NSPopover,
-            closedPopover === outputPickerPopover
-        else {
+        guard let closedPopover = notification.object as? NSPopover else {
             return
         }
-        outputPickerPopover = nil
-        outputPickerAppIdentifier = nil
+        let keepsParentOpen = pickerClosuresKeepingParentOpen.remove(
+            ObjectIdentifier(closedPopover)) != nil
+        if closedPopover === outputPickerPopover {
+            stopExternalClickMonitor()
+            outputPickerPopover = nil
+            outputPickerAppIdentifier = nil
+        }
+        if !keepsParentOpen {
+            onDismissPopover?()
+        }
     }
 
     @objc private func toggleLoginItem(_ sender: NSMenuItem) {

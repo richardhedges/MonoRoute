@@ -35,6 +35,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         popoverController.onOpenLog = { [weak self] in
             self?.openLog()
         }
+        popoverController.onDismissPopover = { [weak self] in
+            self?.popover.performClose(nil)
+        }
         popoverController.onQuit = {
             NSApp.terminate(nil)
         }
