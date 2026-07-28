@@ -4,6 +4,55 @@ import AppKit
 final class OutputDevicePickerController: NSViewController {
     private final class DeviceButton: NSButton {
         var deviceUID: String?
+        var isSelectedDevice = false {
+            didSet { updateAppearance() }
+        }
+
+        private var isHovering = false
+        private var hoverTrackingArea: NSTrackingArea?
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            if let hoverTrackingArea {
+                removeTrackingArea(hoverTrackingArea)
+            }
+            let trackingArea = NSTrackingArea(
+                rect: .zero,
+                options: [
+                    .mouseEnteredAndExited,
+                    .activeAlways,
+                    .inVisibleRect
+                ],
+                owner: self)
+            addTrackingArea(trackingArea)
+            hoverTrackingArea = trackingArea
+        }
+
+        override func mouseEntered(with event: NSEvent) {
+            isHovering = true
+            updateAppearance()
+        }
+
+        override func mouseExited(with event: NSEvent) {
+            isHovering = false
+            updateAppearance()
+        }
+
+        private func updateAppearance() {
+            let fill: NSColor
+            if isSelectedDevice {
+                fill = .controlAccentColor.withAlphaComponent(
+                    isHovering ? 0.21 : 0.16)
+            } else if isHovering {
+                fill = .controlAccentColor.withAlphaComponent(0.10)
+            } else {
+                fill = .clear
+            }
+            layer?.backgroundColor = fill.cgColor
+            layer?.borderWidth = isSelectedDevice ? 1 : 0
+            layer?.borderColor = NSColor.controlAccentColor
+                .withAlphaComponent(0.34).cgColor
+        }
     }
 
     private let devices: [AudioDeviceInfo]
@@ -89,7 +138,7 @@ final class OutputDevicePickerController: NSViewController {
             scroll.documentView = document
             NSLayoutConstraint.activate([
                 rows.leadingAnchor.constraint(equalTo: document.leadingAnchor),
-                rows.trailingAnchor.constraint(equalTo: document.trailingAnchor),
+                rows.widthAnchor.constraint(equalToConstant: 280),
                 rows.topAnchor.constraint(equalTo: document.topAnchor),
                 rows.bottomAnchor.constraint(equalTo: document.bottomAnchor)
             ])
@@ -138,12 +187,8 @@ final class OutputDevicePickerController: NSViewController {
         button.action = #selector(selectDevice(_:))
         button.wantsLayer = true
         button.layer?.cornerRadius = 8
-        button.layer?.backgroundColor = selected
-            ? NSColor.controlAccentColor.withAlphaComponent(0.16).cgColor
-            : NSColor.clear.cgColor
-        button.layer?.borderWidth = selected ? 1 : 0
-        button.layer?.borderColor = NSColor.controlAccentColor
-            .withAlphaComponent(0.32).cgColor
+        button.layer?.masksToBounds = true
+        button.isSelectedDevice = selected
         button.toolTip = "Route this app to \(name)"
 
         let stateImage = NSImageView(image: symbol(

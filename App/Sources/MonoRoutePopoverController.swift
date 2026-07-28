@@ -402,8 +402,7 @@ final class MonoRoutePopoverController: NSViewController, NSPopoverDelegate {
             button.heightAnchor.constraint(equalToConstant: 48),
             highlight.leadingAnchor.constraint(equalTo: button.leadingAnchor),
             highlight.trailingAnchor.constraint(
-                equalTo: button.trailingAnchor,
-                constant: -8),
+                equalTo: button.trailingAnchor),
             highlight.topAnchor.constraint(equalTo: button.topAnchor),
             highlight.bottomAnchor.constraint(equalTo: button.bottomAnchor),
             row.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: 7),
