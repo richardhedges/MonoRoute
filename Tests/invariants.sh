@@ -16,6 +16,7 @@ if rg -n \
 fi
 
 if rg -n "GoXLR" \
+    --glob '!**/OutputDeviceIconCatalog.swift' \
     "$project_root/App" \
     "$project_root/Bridge" \
     "$project_root/Driver" \
@@ -35,5 +36,14 @@ if rg -n "Discord" \
     print -u2 "Invariant failed: Discord handling escaped its presentation adapter."
     exit 1
 fi
+
+icon_test_dir="$(mktemp -d /tmp/monoroute-icon-tests.XXXXXX)"
+trap 'rm -rf "$icon_test_dir"' EXIT
+swiftc \
+    -module-cache-path "$icon_test_dir/module-cache" \
+    "$project_root/App/Sources/OutputDeviceIconCatalog.swift" \
+    "$project_root/Tests/OutputDeviceIconCatalogTests.swift" \
+    -o "$icon_test_dir/output-device-icon-tests"
+"$icon_test_dir/output-device-icon-tests"
 
 print "MonoRoute invariants passed."

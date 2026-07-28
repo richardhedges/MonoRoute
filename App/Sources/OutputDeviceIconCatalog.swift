@@ -31,7 +31,21 @@ enum OutputDeviceIconCatalog {
     }
 
     static func automaticSymbolName(for deviceName: String) -> String {
-        let name = deviceName.lowercased()
+        let name = deviceName
+            .folding(options: [.caseInsensitive, .diacriticInsensitive],
+                     locale: .current)
+            .lowercased()
+        let words = Set(name.split {
+            !$0.isLetter && !$0.isNumber
+        }.map(String.init))
+
+        if let channelSymbol = channelSymbolName(
+            for: name,
+            words: words
+        ) {
+            return channelSymbol
+        }
+
         if name.contains("airpod") || name.contains("headphone") ||
             name.contains("headset") || name.contains("wh-") {
             return "headphones"
@@ -51,5 +65,59 @@ enum OutputDeviceIconCatalog {
             return "slider.horizontal.3"
         }
         return "speaker.wave.2.fill"
+    }
+
+    private static func channelSymbolName(
+        for name: String,
+        words: Set<String>
+    ) -> String? {
+        let isGoXLR = name.contains("goxlr") ||
+            name.contains("go xlr")
+        let isWaveLink = name.contains("wave link")
+        let isSonar = name.contains("steelseries sonar") ||
+            (name.contains("sonar") &&
+                !name.contains("sonarworks"))
+        let isRODECaster = name.contains("rodecaster") ||
+            name.contains("rødecaster")
+        let isBEACN = name.contains("beacn")
+
+        guard isGoXLR || isWaveLink || isSonar ||
+            isRODECaster || isBEACN
+        else {
+            return nil
+        }
+
+        // GoXLR's Chat Mic is a recording path, not its Chat playback
+        // channel. Keep any bidirectional aggregate exposing it mixer-like.
+        if isGoXLR && words.contains("chat") &&
+            words.contains("mic") {
+            return "slider.horizontal.3"
+        }
+        if words.contains("game") || words.contains("gaming") {
+            return "gamecontroller.fill"
+        }
+        if words.contains("music") {
+            return "music.note"
+        }
+        if isSonar && words.contains("media") {
+            return "music.note.list"
+        }
+        if words.contains("chat") {
+            return "headphones"
+        }
+        if words.contains("browser") {
+            return "globe"
+        }
+        if words.contains("sfx") || words.contains("sample") ||
+            words.contains("sampler") {
+            return "waveform"
+        }
+        if words.contains("system") || words.contains("main") {
+            return "speaker.wave.2.fill"
+        }
+        if words.contains("aux") {
+            return "slider.horizontal.3"
+        }
+        return nil
     }
 }

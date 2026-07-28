@@ -21,6 +21,10 @@ normal path and forwards its audio to the chosen device. Choosing “System
 Default (Unmanaged)” removes the tap and returns that application to normal
 macOS routing.
 
+Automatic output icons recognise common virtual channels from GoXLR, Elgato
+Wave Link, SteelSeries Sonar, RØDECaster, and BEACN. A manually selected icon
+always takes precedence over this name-based inference.
+
 ## Safety invariant
 
 MonoRoute never writes:
