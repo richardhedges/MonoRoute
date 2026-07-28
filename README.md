@@ -45,7 +45,7 @@ starts writing Core Audio object properties.
 
 ## Install the beta
 
-1. Download `MonoRoute-v0.1.0-beta.4-macOS-universal.zip` from the latest
+1. Download `MonoRoute-v0.1.0-beta.5-macOS-universal.zip` from the latest
    GitHub pre-release.
 2. Extract it and move `MonoRoute.app` to `/Applications`.
 3. Open MonoRoute and choose **Install or repair virtual mic…** from its
